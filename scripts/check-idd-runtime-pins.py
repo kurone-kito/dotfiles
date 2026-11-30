@@ -44,6 +44,7 @@ HARNESS_ENTRIES = {
   'home/dot_config/opencode/AGENTS.md.tmpl': 'versioned',
   'home/dot_copilot/copilot-instructions.md.tmpl': 'versioned',
   'home/dot_gemini/GEMINI.md.tmpl': 'versioned',
+  'home/dot_grok/AGENTS.md.tmpl': 'versioned',
 }
 # The scopes the inventory must carry, each with the source and installed root
 # it must name. {release} is the inventory release.
