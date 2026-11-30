@@ -757,16 +757,20 @@ override it there. The route runs no `git worktree remove`, no
 `git worktree prune`, and never `git worktree remove --force`. It does not
 recreate the removed worktree or the local branch.
 
-Before the checks, revalidate the active claim with the claim revalidation
-gate. The active claim must still use this session's `{claim-id}` and
-`{agent-id}`.
+Before the checks, run the post-removal claim revalidation from step (h) of the
+manual fallback above, with the same issue, claim ID, nonce, and worktree path.
+The absent-path route must report `state: already_owned`, `action: keep`, and
+`reason: claim-id-match`. The clone-scoped lock must be held by this session.
+Any failure stops the route before step 7.
 
 Run these four checks before step 7. A failed or inconclusive check is a hold:
 report it and change nothing.
 
 1. **Local state.** `git worktree list --porcelain` has no entry for the
    claimed worktree path. `git branch --list` finds no local branch with the
-   exact claimed branch name.
+   exact claimed branch name. The primary checkout is on the development branch
+   and matches its `origin` counterpart, which shows that F4 step 4 completed.
+   A primary checkout that is behind or dirty is a hold.
 2. **Remote state.** Read the status line of
    `gh api -i repos/<owner>/<repo>/branches/<branch>`. Only HTTP 404 passes.
    Any other status, including an authentication or rate-limit error, is a
@@ -781,9 +785,10 @@ report it and change nothing.
    agree, and they must follow the F4 Head Proof rules in
    `docs/idd-resume-detail.md`. A conflicting, malformed, or edited proof is a
    hold. The proof's `pr` and `claim` must match this issue's PR and active
-   claim. Read the live PR through the REST API: `head.ref` must equal the
-   proof's `branch`, `merge_commit_sha` must equal `merge`, and the merged head
-   must equal `head`. Read the merge commit with
+   claim. Read the live PR through the REST API. It must be `closed`, with
+   `merged` set to `true`. `head.ref` must equal the proof's `branch`,
+   `merge_commit_sha` must equal `merge`, and the merged head must equal
+   `head`. Read the merge commit with
    `gh api repos/<owner>/<repo>/git/commits/<merge_commit_sha>`. For a
    two-parent merge, the merged head is parent 2. For a one-parent merge, it is
    `head.sha` of the PR. Any other parent count is a hold. The proof's `f2` and
@@ -798,6 +803,7 @@ report it and change nothing.
 
 Step 7 starts only after check 4 passes.
 
-This route runs no `git worktree` command. If `git worktree list` still shows
-the claimed worktree, the route does not apply: stop, report it, and follow the
-`proof-worktree-missing` row.
+This route runs no mutating or removal worktree command (`git worktree add`,
+`remove`, or `prune`). The read-only `git worktree list` in check 1 is allowed.
+If `git worktree list` still shows the claimed worktree, the route does not
+apply: stop, report it, and follow the `proof-worktree-missing` row.
