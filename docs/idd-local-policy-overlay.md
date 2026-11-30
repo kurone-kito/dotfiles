@@ -742,3 +742,62 @@ Step (g) is permitted only as a manual operator action outside the F4 session,
 and only after the operator restarts at (a) and repeats the live claim, lock,
 preservation, and branch-tip checks. The F4 session never runs
 `git worktree remove --force`.
+
+### Operator-removed F4 worktree route
+
+This route applies when an operator removed the issue worktree and its local
+branch before F4 step 5 ran, so the helper stops at `proof-worktree-missing`.
+The payload row for that hold says the session continues from step 7 only
+after the operator confirms. The checks below define that confirmation.
+
+This route is the one place that accepts a missing local branch. The
+`branch-absent` row says that no trusted proof can stand without the local
+branch. That rule still applies on every other path; this route does not
+override it there. The route runs no `git worktree remove`, no
+`git worktree prune`, and never `git worktree remove --force`. It does not
+recreate the removed worktree or the local branch.
+
+Before the checks, revalidate the active claim with the claim revalidation
+gate. The active claim must still use this session's `{claim-id}` and
+`{agent-id}`.
+
+Run these four checks before step 7. A failed or inconclusive check is a hold:
+report it and change nothing.
+
+1. **Local state.** `git worktree list --porcelain` has no entry for the
+   claimed worktree path. `git branch --list` finds no local branch with the
+   exact claimed branch name.
+2. **Remote state.** Read the status line of
+   `gh api -i repos/<owner>/<repo>/branches/<branch>`. Only HTTP 404 passes.
+   Any other status, including an authentication or rate-limit error, is a
+   hold. Read `delete_branch_on_merge` with
+   `gh api repos/<owner>/<repo> --jq .delete_branch_on_merge`. A `true` value
+   means remote deletion is skipped, so step 6 is recorded as skipped. A
+   `false` value means the operator must delete the remote branch by hand with
+   the expected SHA, as the `proof-worktree-missing` row says. Until that
+   happens, the route is a hold. After it happens, reread the 404, and check 4
+   must state that step 6 was completed by hand.
+3. **Proof.** The trusted `idd-f4-head-proof` comments for this claim must
+   agree, and they must follow the F4 Head Proof rules in
+   `docs/idd-resume-detail.md`. A conflicting, malformed, or edited proof is a
+   hold. The proof's `pr` and `claim` must match this issue's PR and active
+   claim. Read the live PR through the REST API: `head.ref` must equal the
+   proof's `branch`, `merge_commit_sha` must equal `merge`, and the merged head
+   must equal `head`. Read the merge commit with
+   `gh api repos/<owner>/<repo>/git/commits/<merge_commit_sha>`. For a
+   two-parent merge, the merged head is parent 2. For a one-parent merge, it is
+   `head.sha` of the PR. Any other parent count is a hold. The proof's `f2` and
+   `branch-tip` values are recorded only. This route cannot compare them,
+   because the local branch no longer exists.
+4. **Operator confirmation.** A comment on the issue that is not an IDD marker.
+   It is posted after the F4 hold comment (the comment that reports the held
+   step), by a trusted actor under the trusted marker actor policy. It names
+   the removed worktree path and branch, and it states that step 5 was
+   completed by hand and that step 6 was either skipped or completed by hand.
+   The session never writes this comment. If it is absent, the route is a hold.
+
+Step 7 starts only after check 4 passes.
+
+This route runs no `git worktree` command. If `git worktree list` still shows
+the claimed worktree, the route does not apply: stop, report it, and follow the
+`proof-worktree-missing` row.
