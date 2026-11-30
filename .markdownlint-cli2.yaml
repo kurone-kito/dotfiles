@@ -9,6 +9,7 @@ ignores:
   - home/.chezmoitemplates/ai-agent-user-global
   - home/dot_claude/CLAUDE.md.tmpl
   - home/dot_codex/AGENTS.md.tmpl
+  - home/dot_grok/AGENTS.md.tmpl
   - home/dot_copilot/copilot-instructions.md.tmpl
   - home/dot_gemini/GEMINI.md.tmpl
   - home/dot_config/opencode/AGENTS.md.tmpl
