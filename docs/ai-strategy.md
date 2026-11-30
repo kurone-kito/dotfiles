@@ -38,27 +38,30 @@ and each per-agent `*.tmpl` calls it.
 | Gemini CLI         | `home/dot_gemini/GEMINI.md.tmpl`                                        | `~/.gemini/GEMINI.md`                                                       |
 | Antigravity CLI    | `home/dot_gemini/GEMINI.md.tmpl` and `home/dot_gemini/AGENTS.md`        | `~/.gemini/GEMINI.md` (shared body) and `~/.gemini/AGENTS.md` (pointer)     |
 | OpenCode           | `home/dot_config/opencode/AGENTS.md.tmpl`                               | `~/.config/opencode/AGENTS.md`                                              |
+| Grok Build         | `home/dot_grok/AGENTS.md.tmpl`                                          | `~/.grok/AGENTS.md`                                                         |
 
-Grok Build has no dedicated source. Its `[compat.claude]` layer,
-enabled by default
+Grok Build has a dedicated source, `home/dot_grok/AGENTS.md.tmpl`, which
+renders `~/.grok/AGENTS.md`. Its `[compat.claude]` layer, enabled by default
 (<https://github.com/xai-org/grok-build/blob/main/crates/codegen/xai-grok-pager/docs/user-guide/05-configuration.md>),
 scans `~/.claude/CLAUDE*.md`, which `home/dot_claude/CLAUDE.md.tmpl`
 deploys, so it inherits the Claude Code baseline. See roadmap #491.
 
-**IDD entry**: the Claude, Codex, Copilot CLI, Gemini and extended OpenCode
-renders carry the IDD activation entry in a managed block, followed by a link
-to `docs/idd-user-global-reimport.md`. Claude imports the deployed `entry.md`
-with `@`. The other four carry a copy of the vendored text, which a re-import
-updates together with the payload. The compact OpenCode render carries only
-its routing section. Cursor CLI documents no file-based global instruction
+**IDD entry**: the Claude, Codex, Copilot CLI, Gemini, Grok Build and extended
+OpenCode renders carry the IDD activation entry in a managed block, followed by
+a link to `docs/idd-user-global-reimport.md`. Claude imports the deployed
+`entry.md` with `@`. The other five carry a copy of the vendored text, which a
+re-import updates together with the payload. The compact OpenCode render carries
+only its routing section. Cursor CLI documents no file-based global instruction
 file, so it is not wired. Grok Build reads the Claude file through its
 `[compat.claude]` layer, but whether Grok follows the `@` import inside that
-file is not verified. The link line and the deployment note sit outside the
-managed block, so uninstalling the payload leaves them behind. The installer
-also writes OpenCode's `opencode.json` instructions when OpenCode is selected,
-which is its default, and for extended OpenCode users that loads the entry
-twice. This setup does not run the installer against the live home. Only an
-isolated staging run of the installer should pass `--harness claude,codex`,
+file is not verified. Grok Build also reads its own `~/.grok/AGENTS.md`, so the
+entry text can load twice. The operator records `grok inspect` after `chezmoi
+apply` to check this (issue #753). The link line and the deployment note sit
+outside the managed block, so uninstalling the payload leaves them behind. The
+installer also writes OpenCode's `opencode.json` instructions when OpenCode is
+selected, which is its default, and for extended OpenCode users that loads the
+entry twice. This setup does not run the installer against the live home. Only
+an isolated staging run of the installer should pass `--harness claude,codex`,
 which leaves `opencode.json` unwritten.
 
 **Precedence rule**: project-level instructions always take
@@ -116,7 +119,7 @@ ladder), Coding standards, and Guardrails.
   `.github/copilot-instructions.md`, `AGENTS.md`, `CLAUDE.md`,
   `GEMINI.md`, `home/.chezmoitemplates/ai-agent-user-global`, and the
   user-global sources under `home/dot_copilot/`, `home/dot_codex/`,
-  `home/dot_claude/`, `home/dot_gemini/`, and
+  `home/dot_claude/`, `home/dot_gemini/`, `home/dot_grok/`, and
   `home/dot_config/opencode/` together. Those sources are `.tmpl`
   files, the OpenCode compact template under `home/.chezmoitemplates/`,
   and `home/dot_gemini/AGENTS.md`. Preserve OpenCode's compact default
