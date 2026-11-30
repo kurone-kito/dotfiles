@@ -56,9 +56,11 @@ file, so it is not wired. Grok Build reads the Claude file through its
 `[compat.claude]` layer, but whether Grok follows the `@` import inside that
 file is not verified. Grok Build also reads its own `~/.grok/AGENTS.md`, so the
 entry text can load twice. The operator records `grok inspect` after `chezmoi
-apply` to check this (issue #753). The link line and the deployment note sit
-outside the managed block, so uninstalling the payload leaves them behind. The
-installer also writes OpenCode's `opencode.json` instructions when OpenCode is
+apply` to check this (issue #753). In the Codex, Copilot CLI, Gemini, and
+extended OpenCode renders, the link line and the deployment note sit outside
+the managed block, so uninstalling the payload leaves them behind. The Grok
+render has only the managed block. The installer also writes
+OpenCode's `opencode.json` instructions when OpenCode is
 selected, which is its default, and for extended OpenCode users that loads the
 entry twice. This setup does not run the installer against the live home. Only
 an isolated staging run of the installer should pass `--harness claude,codex`,

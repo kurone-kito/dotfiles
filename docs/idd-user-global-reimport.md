@@ -150,14 +150,16 @@ These local parts of the chezmoi source are not replaced by the payload. Apart
 from the copies of the entry text, which follow the payload file, they stay as
 they are during a re-import:
 
-- The four copies of the entry text, which #649 introduces. Each is a managed
-  block whose body matches `user-global/entry.md` byte for byte:
-  `home/dot_codex/AGENTS.md.tmpl`, `home/dot_copilot/copilot-instructions.md.tmpl`,
-  `home/dot_gemini/GEMINI.md.tmpl`, and the extended OpenCode render of
-  `home/dot_config/opencode/AGENTS.md.tmpl`. The Copilot CLI and Gemini copies
-  are inlined, because upstream does not wire those harnesses. The Claude
-  template imports the deployed file instead, and the compact OpenCode render
-  carries no copy.
+- The five copies of the entry text. #649 introduces the first four, and the
+  Grok copy from #753 follows the same pattern. Each is a managed block whose
+  body matches `user-global/entry.md` byte for byte:
+  `home/dot_codex/AGENTS.md.tmpl`,
+  `home/dot_copilot/copilot-instructions.md.tmpl`,
+  `home/dot_gemini/GEMINI.md.tmpl`, `home/dot_grok/AGENTS.md.tmpl`, and the
+  extended OpenCode render of `home/dot_config/opencode/AGENTS.md.tmpl`. The
+  Copilot CLI, Gemini, and Grok copies are inlined, because upstream does not
+  wire those harnesses. The Claude template imports the deployed file instead,
+  and the compact OpenCode render carries no copy.
 - The deployment note after the link line in each of the five renders: the four
   copies and the Claude import. It records that this setup deploys
   `idd-activation` to `~/.local/bin` and directs readers to the upstream entry's
