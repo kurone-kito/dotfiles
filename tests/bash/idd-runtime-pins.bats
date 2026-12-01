@@ -39,7 +39,8 @@ setup() {
   cp "$REPO_ROOT/home/dot_claude/CLAUDE.md.tmpl" "$SRC/home/dot_claude/"
   cp "$REPO_ROOT/home/dot_codex/AGENTS.md.tmpl" "$SRC/home/dot_codex/"
   cp "$REPO_ROOT/home/dot_config/opencode/AGENTS.md.tmpl" "$SRC/home/dot_config/opencode/"
-  mkdir -p "$SRC/home/dot_copilot" "$SRC/home/dot_gemini"
+  mkdir -p "$SRC/home/dot_copilot" "$SRC/home/dot_gemini" "$SRC/home/dot_grok"
+  cp "$REPO_ROOT/home/dot_grok/AGENTS.md.tmpl" "$SRC/home/dot_grok/"
   cp "$REPO_ROOT/home/dot_copilot/copilot-instructions.md.tmpl" "$SRC/home/dot_copilot/"
   cp "$REPO_ROOT/home/dot_gemini/GEMINI.md.tmpl" "$SRC/home/dot_gemini/"
   cp "$REPO_ROOT/home/run_after_83-link-idd-skill-xdg-data.ps1" "$SRC/home/"
@@ -251,6 +252,13 @@ PY
   run python3 -I "$CHECKER" --source-root "$SRC"
   assert_failure 1
   assert_output --partial 'FAIL home/dot_codex/AGENTS.md.tmpl: harness entry names version 0.0.1'
+}
+
+@test "a versioned Grok harness template naming another release is rejected" {
+  printf '%s\n' 'stale idd-skill/0.0.1/user-global/entry.md' >> "$SRC/home/dot_grok/AGENTS.md.tmpl"
+  run python3 -I "$CHECKER" --source-root "$SRC"
+  assert_failure 1
+  assert_output --partial 'FAIL home/dot_grok/AGENTS.md.tmpl: harness entry names version 0.0.1'
 }
 
 @test "a symlinked ancestor of a scope root is rejected" {
