@@ -344,8 +344,11 @@ failures and a freshly verified unmerged fallback. These texts do not conflict
 on that actor boundary. The unresolved applicability question is whether that
 generic recovery route may be used after F4 step 5 refuses a populated
 submodule. The populated-submodule hold directs deinitialization and a helper
-rerun but does not address that separate route. This record does not decide
-whether it applies here.
+rerun but does not address that separate route. Upstream
+kurone-kito/idd-skill#5426 recorded option 2 on 2026-12-01: the F4 helper moves
+the worktree-private `modules` directory itself in step 5, and no forced
+removal is used for this hold. The generic route therefore does not apply to
+the populated-submodule hold. #5426 remains open.
 
 ### Prior observations and git-only reproduction
 
@@ -446,10 +449,10 @@ fi
 
 This block gates both checks. A successful claim route alone does not prove
 lock ownership. If either check fails, do not touch the worktree; stop and
-report. Repeat the block immediately before every mutation in (d), (e), (f),
-and any later authorized (g), while the issue worktree still exists.
+report. Repeat the block immediately before every mutation in (d), (e), and (f),
+while the issue worktree still exists.
 
-A successful (f) or (g) removes the worktree-local lock with the worktree's
+A successful (f) removes the worktree-local lock with the worktree's
 administrative directory; do not expect or try to read that removed lock. Keep
 the clone-scoped lock held through (h). Before (h), run the claim route again
 from the primary worktree with the same issue, claim ID, nonce, and worktree
@@ -520,7 +523,7 @@ fi
 
 Compare `LOCAL_BRANCH_TIP` with the proof's `branch-tip=` SHA. On mismatch or
 failure, hold, report both values, and change nothing. Repeat the claim, lock,
-and branch-tip checks immediately before (f) or a later authorized (g), using
+and branch-tip checks immediately before (f), using
 the latest successful claim JSON. Repeat the branch-tip comparison again in
 (h) before deleting the local branch.
 
@@ -623,19 +626,16 @@ On success, continue to (h). If Git reports `fatal: working trees containing
 submodules cannot be moved or removed`, the worktree may be partly changed:
 inspect it and stop. On any other failure, stop and report it.
 
-(g) The F4 session never runs forced removal. A person outside the F4 session
-may run it only after restarting at (a) and repeating the live claim, lock,
-preservation, and branch-tip checks.
-The maintainer recorded that permission on 2026-11-14 in issue #733. The
-command is:
+(g) Forced removal is not part of this fallback, for any claim state. The F4
+session never runs `git worktree remove --force`, and neither does an operator
+on this route. Upstream kurone-kito/idd-skill#5426 found that a forced removal
+deletes the worktree-local claim lock and the generated-tokens record, which the
+F4 run needs. Its §LWR removal route applies to stale or released claims only.
+Upstream recorded option 2 on 2026-12-01, which is not released. For a worktree
+with a populated submodule, the hold stands. Make no manual move and no forced
+removal. Report the hold instead.
 
-```sh
-git worktree remove --force "<issue-worktree-path>"
-```
-
-On failure, stop and inspect the worktree. On success, continue to (h).
-
-(h) After (f) or an authorized (g) removes the worktree, refresh
+(h) After (f) removes the worktree, refresh
 `VERIFIED_CLAIM_JSON` with the post-removal claim route from (a), using the same
 issue, claim ID, nonce, and worktree path. Require its absent-path route to
 report `state: already_owned`, `action: keep`, and `reason: claim-id-match`.
@@ -704,8 +704,8 @@ report it. Never use `-D`.
 Record F4 steps 4 to 6 as completed by the helper, completed by hand, or
 skipped, with evidence. Step 4 was already completed by the helper before its
 step 5 hold; verify that state and do not repeat its switch or fast-forward.
-Steps (f) or an authorized (g), followed by (h), complete the worktree and
-local-branch parts of step 5; do not repeat either removal. For step 6, after
+Step (f), followed by (h), completes the worktree and local-branch parts of
+step 5; do not repeat that removal. For step 6, after
 cleanup, re-read the matched PR and its merge commit through GitHub's REST API.
 Require the live PR number, branch, closed/merged state, merge commit SHA, and
 derived merged head SHA to match the reusable proof's `pr`, `branch`, `merge`,
@@ -735,13 +735,18 @@ The maintainer chose on 2026-11-14, in issue #733.
 
 This record does not implement the upstream change and does not change the
 worktree layout. Criterion 7 in `docs/idd-user-global-reimport.md` stays
-`partially verified`. The manual `git worktree remove --force` fallback is not
-helper completion.
+`partially verified`. A forced removal is not helper completion.
 
-Step (g) is permitted only as a manual operator action outside the F4 session,
-and only after the operator restarts at (a) and repeats the live claim, lock,
-preservation, and branch-tip checks. The F4 session never runs
-`git worktree remove --force`.
+On 2026-12-01 upstream kurone-kito/idd-skill#5426 recorded option 2: the F4
+helper moves the worktree-private `modules` directory itself in step 5, after
+the operator runs `git submodule deinit --all`. The decision is recorded, but #5426
+stays open. The implementation is kurone-kito/idd-skill#5434, which is not
+released. Populated-submodule holds stay held until that implementation is
+released and this repository's pin moves.
+
+The step (g) permission is withdrawn. The F4 session never runs
+`git worktree remove --force`, and no manual move or forced removal is part of
+the F4 fallback for a populated submodule.
 
 ### Operator-removed F4 worktree route
 
