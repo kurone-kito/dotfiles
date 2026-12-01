@@ -99,6 +99,7 @@ yt-dlp = "latest"
 # formats (no rar, limited codec support). Linux and macOS shim `7zz`
 # (the full build) with no such gap.
 "aqua:ip7z/7zip" = "latest"
+"aqua:koalaman/shellcheck" = "latest"
 "aqua:nektos/act" = "latest"
 # mise's registry lists neovim's vfox backend
 # (vfox:mise-plugins/vfox-neovim) before its aqua backend
