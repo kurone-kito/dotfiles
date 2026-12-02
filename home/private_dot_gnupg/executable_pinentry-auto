@@ -12,9 +12,10 @@
 #   2. DISPLAY/WAYLAND_DISPLAY   — X11/Wayland GUI pinentry
 #   3. Fallback                  — curses or tty for terminal sessions
 #
-# PINENTRY_AUTO_TIMEOUT (default 5) bounds every attempt below in
-# seconds. Raise it in your shell profile if you routinely need more
-# time to notice and answer a prompt. Requires GNU `timeout` (Linux:
+# PINENTRY_AUTO_TIMEOUT (default 60) bounds every attempt below in
+# seconds. The override is read from the environment gpg-agent starts with
+# (a socket-activated agent uses the systemd user manager's environment).
+# Requires GNU `timeout` (Linux:
 # part of the base coreutils package; macOS: `gtimeout` from Homebrew's
 # coreutils — this dotfiles repo does not itself provision Homebrew or
 # coreutils, but a machine already provisioned via the sibling
@@ -22,7 +23,7 @@
 # the old unbounded behavior if neither is found, rather than failing
 # outright.
 
-PINENTRY_AUTO_TIMEOUT="${PINENTRY_AUTO_TIMEOUT:-5}"
+PINENTRY_AUTO_TIMEOUT="${PINENTRY_AUTO_TIMEOUT:-60}"
 # `timeout DURATION` treats 0 (or any all-zero form like "00") as "no
 # deadline", which would silently defeat the whole fail-fast guarantee.
 # Reject empty/non-numeric values with a pattern match, then reject
@@ -30,8 +31,8 @@ PINENTRY_AUTO_TIMEOUT="${PINENTRY_AUTO_TIMEOUT:-5}"
 # too, unlike a literal-"0" pattern match) and fall back to the
 # documented default instead.
 case "$PINENTRY_AUTO_TIMEOUT" in
-  '' | *[!0-9]*) PINENTRY_AUTO_TIMEOUT=5 ;;
-  *) [ "$PINENTRY_AUTO_TIMEOUT" -gt 0 ] 2>/dev/null || PINENTRY_AUTO_TIMEOUT=5 ;;
+  '' | *[!0-9]*) PINENTRY_AUTO_TIMEOUT=60 ;;
+  *) [ "$PINENTRY_AUTO_TIMEOUT" -gt 0 ] 2>/dev/null || PINENTRY_AUTO_TIMEOUT=60 ;;
 esac
 
 # `command -v` only checks that a `timeout`/`gtimeout` binary exists on
