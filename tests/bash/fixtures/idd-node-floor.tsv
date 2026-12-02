@@ -1,0 +1,18 @@
+# Node.js floor witnesses for the IDD user-global helper probes.
+# Columns: kind<TAB>version<TAB>clause. clause: 22.x, 24.x, 26+, or none (no probe clause).
+floor	22.23.2	22.x
+floor	24.2.0	24.x
+floor	26	26+
+accept	22.23.2	22.x
+accept	22.23.3	22.x
+accept	22.24.0	22.x
+accept	24.2.0	24.x
+accept	24.21.0	24.x
+accept	26.0.0	26+
+accept	27.0.0	26+
+reject	22.23.1	22.x
+reject	22.18.0	22.x
+reject	24.1.9	24.x
+reject	23.11.0	none
+reject	25.0.0	none
+reject	20.11.0	none

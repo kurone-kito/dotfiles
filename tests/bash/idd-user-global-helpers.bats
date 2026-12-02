@@ -164,12 +164,26 @@ NODE
   assert_stderr --partial 'npx is required'
 }
 
+# The Node.js floor witnesses. Each row is kind<TAB>version<TAB>clause; comment
+# lines start with #. The floor message is built from the floor rows.
+floor_versions() {
+  awk -F'\t' -v k="$1" '!/^#/ && $1 == k { print $2 }' "$REPO_ROOT/tests/bash/fixtures/idd-node-floor.tsv"
+}
+
+floor_message() {
+  awk -F'\t' '!/^#/ && $1 == "floor" { v[++n] = $2 }
+    END { for (i = 1; i <= n; i++) { if (i > 1) printf "%s", (i == n ? ", or " : ", "); printf "%s+", v[i] } }' \
+    "$REPO_ROOT/tests/bash/fixtures/idd-node-floor.tsv"
+}
+
 @test "idd-activation fails loudly when Node.js is below the upstream floor" {
   # A fake npx passes the first guard. A fake node reports v20 and fails the
   # floor probe, so only the Node.js floor guard can answer.
   local fake_bin="$BATS_TEST_TMPDIR/old-node-bin"
   mkdir -p "$fake_bin"
-  printf '#!/bin/sh\nif [ "$1" = "-v" ]; then echo v20.11.0; exit 0; fi\nexit 1\n' > "$fake_bin/node"
+  local old
+  old=$(awk -F'\t' '!/^#/ && $1 == "reject" && $2 ~ /^20\./ { print $2 }' "$REPO_ROOT/tests/bash/fixtures/idd-node-floor.tsv")
+  printf '#!/bin/sh\nif [ "$1" = "-v" ]; then echo "v%s"; exit 0; fi\nexit 1\n' "$old" > "$fake_bin/node"
   printf '#!/bin/sh\nexit 0\n' > "$fake_bin/npx"
   chmod +x "$fake_bin/node" "$fake_bin/npx"
   ln -sf "$BIN_DIR/executable_idd-activation" "$fake_bin/idd-activation"
@@ -177,7 +191,7 @@ NODE
   run --separate-stderr env -i PATH="$fake_bin" /bin/sh "$fake_bin/idd-activation"
   assert_failure
   assert_output ''
-  assert_stderr --partial 'needs Node.js 22.23.2+, 24.2.0+, or 26+ (found: v20.11.0)'
+  assert_stderr --partial "needs Node.js $(floor_message) (found: v$old)"
 }
 
 @test "each helper has a .cmd launcher that dispatches to its .ps1 twin" {
@@ -200,7 +214,7 @@ NODE
   assert_line '.local/bin/idd-effective-config.cmd'
 }
 
-@test "the Node.js floor accepts 22.23.2, 24.2.0 and 26 and rejects the boundaries below" {
+@test "the Node.js floor accepts the accept rows and rejects the reject rows of the data file" {
   local name v fake_bin="$BATS_TEST_TMPDIR/boundary-bin" real_node
   real_node="$(command -v node || true)"
   if [ -z "$real_node" ]; then
@@ -214,14 +228,14 @@ NODE
   ln -sf "$BIN_DIR/executable_idd-effective-config" "$fake_bin/idd-effective-config"
 
   for name in idd-activation idd-effective-config; do
-    for v in 22.23.2 22.23.3 24.2.0 24.21.0 26.0.0; do
+    for v in $(floor_versions accept); do
       run --separate-stderr env -i PATH="$fake_bin" REAL_NODE="$real_node" FAKE_NODE_VERSION="$v" /bin/sh "$fake_bin/$name"
       if [ "$status" -ne 0 ]; then
         echo "$name: Node $v should pass the floor (status $status): $stderr" >&2
         return 1
       fi
     done
-    for v in 22.23.1 22.18.0 23.11.0 24.1.9 25.0.0 20.11.0; do
+    for v in $(floor_versions reject); do
       run --separate-stderr env -i PATH="$fake_bin" REAL_NODE="$real_node" FAKE_NODE_VERSION="$v" /bin/sh "$fake_bin/$name"
       if [ "$status" -eq 0 ] || [[ "$stderr" != *'needs Node.js'* ]]; then
         echo "$name: Node $v should be rejected (status $status): $stderr" >&2
@@ -229,4 +243,14 @@ NODE
       fi
     done
   done
+}
+
+@test "the floor witness file has 3 floor, 7 accept, and 6 reject rows, and three rows match no clause" {
+  [ "$(floor_versions floor | wc -l)" -eq 3 ]
+  [ "$(floor_versions accept | wc -l)" -eq 7 ]
+  [ "$(floor_versions reject | wc -l)" -eq 6 ]
+  run awk -F'\t' '!/^#/ && $3 == "none" { print $2 }' "$REPO_ROOT/tests/bash/fixtures/idd-node-floor.tsv"
+  assert_output "23.11.0
+25.0.0
+20.11.0"
 }
