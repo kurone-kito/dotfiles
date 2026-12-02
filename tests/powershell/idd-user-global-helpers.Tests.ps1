@@ -15,6 +15,18 @@ BeforeAll {
   $script:BinDir = Join-Path $PSScriptRoot '../../home/dot_local/bin'
   $script:PwshExe = (Get-Process -Id $PID).Path
   $script:UpstreamCommit = 'b2752028e7ca3c1397138b58556cfc5883364164'
+  # The twins for the run phase. The BeforeDiscovery list is not a reliable run-time value.
+  $script:Twins = @('executable_idd-activation.ps1', 'executable_idd-effective-config.ps1')
+  # The Node.js floor witnesses: kind<TAB>version<TAB>clause, comment lines start with #.
+  $script:FloorRows = @(Get-Content -LiteralPath (Join-Path $PSScriptRoot '../bash/fixtures/idd-node-floor.tsv') |
+    Where-Object { $_ -notmatch '^#' } |
+    ForEach-Object { $f = $_ -split "`t"; [pscustomobject]@{ Kind = $f[0]; Version = $f[1]; Clause = $f[2] } })
+  $script:FloorVersions = @($script:FloorRows | Where-Object Kind -eq 'floor' | ForEach-Object Version)
+  $script:AcceptVersions = @($script:FloorRows | Where-Object Kind -eq 'accept' | ForEach-Object Version)
+  $script:RejectVersions = @($script:FloorRows | Where-Object Kind -eq 'reject' | ForEach-Object Version)
+  # The floor message: each floor value gets +, joined as "a+, b+, or c+".
+  $script:FloorParts = @($script:FloorVersions | ForEach-Object { "$_+" })
+  $script:FloorMessage = (($script:FloorParts[0..($script:FloorParts.Count - 2)]) -join ', ') + ', or ' + $script:FloorParts[-1]
 }
 
 Describe 'user-global IDD activation helper twins' {
@@ -77,7 +89,7 @@ Describe 'user-global IDD activation helper twins' {
       Remove-Item -LiteralPath $fakeDir -Recurse -Force -ErrorAction SilentlyContinue
     }
     $exitCode | Should -Be 1
-    ($output | Out-String) | Should -Match 'needs Node.js 22.23.2\+, 24.2.0\+, or 26\+'
+    ($output | Out-String) | Should -Match ([regex]::Escape("needs Node.js $($script:FloorMessage)"))
   }
 
   It '<_> forwards helper arguments to npx and returns its exit status' -ForEach $script:Twins {
@@ -129,24 +141,31 @@ exit 23
     $capturedArgs | Should -Match ([regex]::Escape($script:UpstreamCommit))
   }
 
-  It 'the Node.js floor probe accepts 22.23.2, 24.2.0 and 26 and rejects the boundaries below' {
+  It 'the Node.js floor probe accepts the accept rows and rejects the reject rows of the data file' {
     Get-Command node -ErrorAction SilentlyContinue | Should -Not -BeNullOrEmpty -Because 'node is needed to evaluate the floor probe'
     foreach ($twin in $script:Twins) {
       # Take the probe from the twin itself, so the test checks the shipped expression.
       $line = Get-Content -LiteralPath (Join-Path $script:BinDir $twin) | Where-Object { $_ -match '^& node -e ".*" 2>\$null$' } | Select-Object -First 1
       $line | Should -Not -BeNullOrEmpty -Because "$twin must carry the floor probe"
       $js = [regex]::Match($line, '^& node -e "(.*)" 2>\$null$').Groups[1].Value
-      foreach ($version in @('22.23.2', '22.23.3', '24.2.0', '24.21.0', '26.0.0')) {
+      foreach ($version in $script:AcceptVersions) {
         $probe = $js.Replace('process.versions.node', "'$version'")
         & node -e $probe 2>$null
         $LASTEXITCODE | Should -Be 0 -Because "$twin accepts Node $version"
       }
-      foreach ($version in @('22.23.1', '22.18.0', '23.11.0', '24.1.9', '25.0.0', '20.11.0')) {
+      foreach ($version in $script:RejectVersions) {
         $probe = $js.Replace('process.versions.node', "'$version'")
         & node -e $probe 2>$null
         $LASTEXITCODE | Should -Be 1 -Because "$twin rejects Node $version"
       }
     }
+  }
+
+  It 'the floor witness file has 3 floor, 7 accept, and 6 reject rows, and three rows match no clause' {
+    $script:FloorVersions.Count | Should -Be 3
+    $script:AcceptVersions.Count | Should -Be 7
+    $script:RejectVersions.Count | Should -Be 6
+    (@($script:FloorRows | Where-Object Clause -eq 'none' | ForEach-Object Version) -join ',') | Should -Be '23.11.0,25.0.0,20.11.0'
   }
 
   It 'the <_>.cmd launcher forwards the twin exit status when npx is missing' -ForEach @('idd-activation', 'idd-effective-config') -Skip:($env:OS -ne 'Windows_NT') {
