@@ -45,7 +45,7 @@ Conditions of the run:
   `XDG_STATE_HOME` were `<run-home>/.config`, `<run-home>/.local/share`,
   `<run-home>/.cache`, and `<run-home>/.local/state`, which are the default
   locations under that HOME. `CODEX_HOME` was unset. The environment was
-  cleared with `env -i`, and `PATH` held Node.js 24.21.0 and the system
+  cleared with `env -i`, and `PATH` held Node.js 24.23.0 and the system
   directories. No chezmoi command was run.
 - The operator's real home directory was not used. Before and after the run,
   its install roots and the three entry-file paths were recorded (existence,
@@ -53,7 +53,7 @@ Conditions of the run:
 
 The command, as run in each step (`$UPSTREAM` is the unpacked tree,
 `$RUN_HOME` is `<run-home>`, and `$NODE_BIN` is the `bin` directory of
-Node.js 24.21.0). It was run from a scratch directory outside both trees:
+Node.js 24.23.0). It was run from a scratch directory outside both trees:
 
 ```sh
 env -i HOME="$RUN_HOME" PATH="$NODE_BIN:/usr/bin:/bin" \

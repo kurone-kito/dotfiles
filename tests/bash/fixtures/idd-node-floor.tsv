@@ -7,7 +7,7 @@ accept	22.23.2	22.x
 accept	22.23.3	22.x
 accept	22.24.0	22.x
 accept	24.2.0	24.x
-accept	24.21.0	24.x
+accept	24.23.0	24.x
 accept	26.0.0	26+
 accept	27.0.0	26+
 reject	22.23.1	22.x
