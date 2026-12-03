@@ -46,11 +46,14 @@ if command -v gpg-connect-agent >/dev/null 2>&1; then
   fi
   if [ -n "$_dotfiles_gpg_reload" ] &&
     gpg-connect-agent reloadagent /bye >/dev/null 2>&1; then
+    # Best effort: an unwritable record only means the next shell reloads
+    # again. Under `set -e` (gpg-cache sources this file), a failure here must
+    # not stop the caller before it primes the cache.
     if [ -n "$_dotfiles_gpg_sum" ]; then
-      mkdir -p "$_dotfiles_gpg_state" &&
-        printf '%s\n' "$_dotfiles_gpg_sum" > "$_dotfiles_gpg_record"
+      { mkdir -p "$_dotfiles_gpg_state" &&
+        printf '%s\n' "$_dotfiles_gpg_sum" > "$_dotfiles_gpg_record"; } 2>/dev/null || true
     else
-      rm -f "$_dotfiles_gpg_record"
+      rm -f "$_dotfiles_gpg_record" 2>/dev/null || true
     fi
   fi
   unset _dotfiles_gpg_home _dotfiles_gpg_conf _dotfiles_gpg_state _dotfiles_gpg_record \

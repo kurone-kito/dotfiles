@@ -21,8 +21,10 @@ setup() {
 }
 
 teardown() {
-  # A test may leave the GnuPG home unsearchable; restore it so bats can clean up.
+  # A test may leave the GnuPG home or the state directory unusable; restore
+  # both so bats can clean up.
   chmod 700 "$HOME/.gnupg" 2>/dev/null || true
+  chmod 700 "$XDG_STATE_HOME/dotfiles" 2>/dev/null || true
   export PATH="$_ORIG_PATH"
   unset GPG_TTY
 }
@@ -254,6 +256,25 @@ EOF
   assert_output "agent:reloadagent /bye"
   assert_file_contains "$GPG_HELPER_LOG" "gpg:--clearsign --yes"
   assert_file_exists "$XDG_STATE_HOME/dotfiles/gpg-agent.conf.cksum"
+}
+
+@test "gpg-cache still primes when the reload record cannot be written" {
+  [ "$(id -u)" = 0 ] && skip "root ignores directory permissions"
+  mkdir -p "$HOME/.gnupg" "$HOME/.config/shell/conf.d" "$XDG_STATE_HOME/dotfiles"
+  printf 'default-cache-ttl 86400\n' > "$HOME/.gnupg/gpg-agent.conf"
+  cp "$CONF_PATH" "$HOME/.config/shell/conf.d/05-gpg.sh"
+  chmod 500 "$XDG_STATE_HOME/dotfiles"
+  make_mock_command tty "printf '/dev/pts/55\n'"
+  make_mock_command gpg-connect-agent "printf 'agent:%s\n' \"\$*\" >> \"${GPG_HELPER_LOG}\""
+  make_mock_command gpg "printf 'gpg:%s\n' \"\$*\" >> \"${GPG_HELPER_LOG}\"; exit 0"
+  make_mock_command git "exit 1"
+
+  run /bin/sh "$CACHE_PATH"
+
+  assert_success
+  assert_file_contains "$GPG_HELPER_LOG" "agent:reloadagent /bye"
+  assert_file_contains "$GPG_HELPER_LOG" "gpg:--clearsign --yes"
+  assert [ ! -e "$XDG_STATE_HOME/dotfiles/gpg-agent.conf.cksum" ]
 }
 
 @test "gpg-cache does not reload the agent when gpg-agent.conf is unchanged" {
