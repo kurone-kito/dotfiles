@@ -166,7 +166,10 @@ Describe '05-gpg' {
     $conf = New-GpgConfFixture
     $record = Get-GpgRecordPath
     $null = New-Item -ItemType Directory -Path (Split-Path -Parent $record) -Force
+    # Same contents, different path: only the recorded path differs.
     $other = Join-Path (Join-Path $script:CaseRoot 'elsewhere') 'gpg-agent.conf'
+    $null = New-Item -ItemType Directory -Path (Split-Path -Parent $other) -Force
+    Set-Content -LiteralPath $other -Value 'default-cache-ttl 86400' -NoNewline
     Set-Content -LiteralPath $record -Value (Get-GpgConfSum -Path $other) -NoNewline
     Set-GpgAgentMock
 
