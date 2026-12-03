@@ -18,6 +18,9 @@ BeforeAll {
 
   # The configuration path and the record name, as the hook computes them.
   function script:Get-GpgConfPath {
+    if ($env:GNUPGHOME) {
+      return (Join-Path $env:GNUPGHOME 'gpg-agent.conf')
+    }
     if (Test-IsWindowsHost) {
       return (Join-Path (Join-Path $env:APPDATA 'gnupg') 'gpg-agent.conf')
     }
@@ -65,6 +68,8 @@ Describe '05-gpg' {
     $script:OriginalHome = $HOME
     $script:OriginalAppData = $env:APPDATA
     $script:OriginalXdgState = $env:XDG_STATE_HOME
+    $script:OriginalGnupgHome = $env:GNUPGHOME
+    Remove-Item Env:\GNUPGHOME -ErrorAction SilentlyContinue
     Remove-Item Function:\Invoke-GpgCachePassphrase -ErrorAction SilentlyContinue
     Remove-Item Alias:\gpg-cache -ErrorAction SilentlyContinue
 
@@ -83,6 +88,7 @@ Describe '05-gpg' {
     Set-Variable -Name HOME -Value $script:OriginalHome -Scope Global -Force
     $env:APPDATA = $script:OriginalAppData
     $env:XDG_STATE_HOME = $script:OriginalXdgState
+    $env:GNUPGHOME = $script:OriginalGnupgHome
     Remove-Item Function:\Invoke-GpgCachePassphrase -ErrorAction SilentlyContinue
     Remove-Item Alias:\gpg-cache -ErrorAction SilentlyContinue
   }
@@ -166,6 +172,17 @@ Describe '05-gpg' {
 
     $script:AgentCalls | Should -Not -Contain 'reloadagent /bye'
     Get-Content -LiteralPath $record -Raw | Should -Be 'STALE'
+  }
+
+  It 'reads gpg-agent.conf from GNUPGHOME when it is set' {
+    $env:GNUPGHOME = Join-Path $script:CaseRoot 'gnupghome'
+    $null = New-Item -ItemType Directory -Path $env:GNUPGHOME -Force
+    Set-Content -LiteralPath (Join-Path $env:GNUPGHOME 'gpg-agent.conf') -Value 'default-cache-ttl 86400' -NoNewline
+    Set-GpgAgentMock
+
+    . $script:Subject
+
+    $script:AgentCalls | Should -Contain 'reloadagent /bye'
   }
 
   It 'skips the check without an error when the configuration path is a directory' {

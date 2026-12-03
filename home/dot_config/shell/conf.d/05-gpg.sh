@@ -11,7 +11,7 @@ if _dotfiles_gpg_tty="$(tty 2>/dev/null)"; then
 fi
 
 if command -v gpg-connect-agent >/dev/null 2>&1; then
-  _dotfiles_gpg_conf="$HOME/.gnupg/gpg-agent.conf"
+  _dotfiles_gpg_conf="${GNUPGHOME:-$HOME/.gnupg}/gpg-agent.conf"
   if [ -r "$_dotfiles_gpg_conf" ]; then
     _dotfiles_gpg_state="${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles"
     _dotfiles_gpg_record="$_dotfiles_gpg_state/gpg-agent.conf.cksum"

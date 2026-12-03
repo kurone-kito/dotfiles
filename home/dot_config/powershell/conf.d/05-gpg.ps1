@@ -9,11 +9,17 @@ $script:DotfilesGpgCacheScript = Join-Path (
   (Join-Path (Join-Path $HOME '.local') 'bin')
 ) 'gpg-cache.ps1'
 
+if ($env:GNUPGHOME) {
+  $script:DotfilesGpgHome = $env:GNUPGHOME
+} elseif ($env:OS -eq 'Windows_NT') {
+  $script:DotfilesGpgHome = Join-Path $env:APPDATA 'gnupg'
+} else {
+  $script:DotfilesGpgHome = Join-Path $HOME '.gnupg'
+}
+$script:DotfilesGpgConf = Join-Path $script:DotfilesGpgHome 'gpg-agent.conf'
 if ($env:OS -eq 'Windows_NT') {
-  $script:DotfilesGpgConf = Join-Path (Join-Path $env:APPDATA 'gnupg') 'gpg-agent.conf'
   $script:DotfilesGpgRecordName = 'gpg-agent.conf.sha256'
 } else {
-  $script:DotfilesGpgConf = Join-Path (Join-Path $HOME '.gnupg') 'gpg-agent.conf'
   $script:DotfilesGpgRecordName = 'gpg-agent.conf.cksum'
 }
 if ($env:XDG_STATE_HOME) {

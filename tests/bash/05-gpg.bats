@@ -10,6 +10,7 @@ setup() {
 
   export HOME="$BATS_TEST_TMPDIR"
   export XDG_STATE_HOME="$BATS_TEST_TMPDIR/state"
+  unset GNUPGHOME
   CONF_PATH="$BATS_TEST_DIRNAME/../../home/dot_config/shell/conf.d/05-gpg.sh"
   CACHE_PATH="$BATS_TEST_DIRNAME/../../home/dot_local/bin/executable_gpg-cache"
   _ORIG_PATH="$PATH"
@@ -104,6 +105,20 @@ EOF
   run grep -- 'reloadagent' "$GPG_HELPER_LOG"
   assert_failure
   assert_file_contains "$XDG_STATE_HOME/dotfiles/gpg-agent.conf.cksum" "1 2 stale"
+}
+
+@test "reads gpg-agent.conf from GNUPGHOME when it is set" {
+  export GNUPGHOME="$BATS_TEST_TMPDIR/gnupghome"
+  mkdir -p "$GNUPGHOME" "$HOME/.gnupg"
+  printf 'default-cache-ttl 86400\n' > "$GNUPGHOME/gpg-agent.conf"
+  make_mock_command tty "printf '/dev/pts/42\n'"
+  make_mock_command gpg-connect-agent "printf '%s\n' \"\$*\" >> \"${GPG_HELPER_LOG}\""
+
+  . "$CONF_PATH"
+
+  run head -1 "$GPG_HELPER_LOG"
+  assert_output "reloadagent /bye"
+  assert_file_exists "$XDG_STATE_HOME/dotfiles/gpg-agent.conf.cksum"
 }
 
 @test "writes no record when the reload fails" {
