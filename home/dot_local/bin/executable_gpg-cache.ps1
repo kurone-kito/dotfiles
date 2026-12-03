@@ -56,10 +56,6 @@ function global:Update-DotfilesGpgSession {
 
   if (Get-Command gpg-connect-agent -ErrorAction SilentlyContinue) {
     try {
-      & gpg-connect-agent reloadagent /bye 2>$null | Out-Null
-    } catch [System.Exception] {
-    }
-    try {
       & gpg-connect-agent updatestartuptty /bye 2>$null | Out-Null
     } catch [System.Exception] {
     }

@@ -9,6 +9,7 @@ setup() {
   load 'helpers/bats-file/load'
 
   export HOME="$BATS_TEST_TMPDIR"
+  export XDG_STATE_HOME="$BATS_TEST_TMPDIR/state"
   CONF_PATH="$BATS_TEST_DIRNAME/../../home/dot_config/shell/conf.d/05-gpg.sh"
   CACHE_PATH="$BATS_TEST_DIRNAME/../../home/dot_local/bin/executable_gpg-cache"
   _ORIG_PATH="$PATH"
@@ -47,7 +48,9 @@ EOF
   assert [ -z "${GPG_TTY+x}" ]
 }
 
-@test "calls gpg-connect-agent reloadagent then updatestartuptty" {
+@test "reloads the agent once when gpg-agent.conf has no recorded checksum" {
+  mkdir -p "$HOME/.gnupg"
+  printf 'default-cache-ttl 86400\n' > "$HOME/.gnupg/gpg-agent.conf"
   make_mock_command tty "printf '/dev/pts/42\n'"
   make_mock_command gpg-connect-agent "printf '%s\n' \"\$*\" >> \"${GPG_HELPER_LOG}\""
 
@@ -58,6 +61,62 @@ EOF
   assert_output "reloadagent /bye"
   run sed -n '2p' "$GPG_HELPER_LOG"
   assert_output "updatestartuptty /bye"
+  assert_file_exists "$XDG_STATE_HOME/dotfiles/gpg-agent.conf.cksum"
+}
+
+@test "does not reload the agent when gpg-agent.conf matches the recorded checksum" {
+  mkdir -p "$HOME/.gnupg" "$XDG_STATE_HOME/dotfiles"
+  printf 'default-cache-ttl 86400\n' > "$HOME/.gnupg/gpg-agent.conf"
+  cksum < "$HOME/.gnupg/gpg-agent.conf" > "$XDG_STATE_HOME/dotfiles/gpg-agent.conf.cksum"
+  make_mock_command tty "printf '/dev/pts/42\n'"
+  make_mock_command gpg-connect-agent "printf '%s\n' \"\$*\" >> \"${GPG_HELPER_LOG}\""
+
+  . "$CONF_PATH"
+
+  run grep -- 'reloadagent' "$GPG_HELPER_LOG"
+  assert_failure
+  assert_file_contains "$GPG_HELPER_LOG" "updatestartuptty /bye"
+}
+
+@test "reloads the agent when gpg-agent.conf differs from the recorded checksum" {
+  mkdir -p "$HOME/.gnupg" "$XDG_STATE_HOME/dotfiles"
+  printf 'default-cache-ttl 86400\n' > "$HOME/.gnupg/gpg-agent.conf"
+  printf '1 2 stale\n' > "$XDG_STATE_HOME/dotfiles/gpg-agent.conf.cksum"
+  make_mock_command tty "printf '/dev/pts/42\n'"
+  make_mock_command gpg-connect-agent "printf '%s\n' \"\$*\" >> \"${GPG_HELPER_LOG}\""
+
+  . "$CONF_PATH"
+
+  run head -1 "$GPG_HELPER_LOG"
+  assert_output "reloadagent /bye"
+  run cksum < "$HOME/.gnupg/gpg-agent.conf"
+  assert_file_contains "$XDG_STATE_HOME/dotfiles/gpg-agent.conf.cksum" "$output"
+}
+
+@test "skips the reload and leaves the record alone when gpg-agent.conf is missing" {
+  mkdir -p "$XDG_STATE_HOME/dotfiles"
+  printf '1 2 stale\n' > "$XDG_STATE_HOME/dotfiles/gpg-agent.conf.cksum"
+  make_mock_command tty "printf '/dev/pts/42\n'"
+  make_mock_command gpg-connect-agent "printf '%s\n' \"\$*\" >> \"${GPG_HELPER_LOG}\""
+
+  . "$CONF_PATH"
+
+  run grep -- 'reloadagent' "$GPG_HELPER_LOG"
+  assert_failure
+  assert_file_contains "$XDG_STATE_HOME/dotfiles/gpg-agent.conf.cksum" "1 2 stale"
+}
+
+@test "writes no record when the reload fails" {
+  mkdir -p "$HOME/.gnupg"
+  printf 'default-cache-ttl 86400\n' > "$HOME/.gnupg/gpg-agent.conf"
+  make_mock_command tty "printf '/dev/pts/42\n'"
+  make_mock_command gpg-connect-agent "printf '%s\n' \"\$*\" >> \"${GPG_HELPER_LOG}\"; if [ \"\$1\" = reloadagent ]; then exit 1; fi"
+
+  . "$CONF_PATH"
+
+  assert_file_contains "$GPG_HELPER_LOG" "reloadagent /bye"
+  assert_file_contains "$GPG_HELPER_LOG" "updatestartuptty /bye"
+  assert [ ! -e "$XDG_STATE_HOME/dotfiles/gpg-agent.conf.cksum" ]
 }
 
 @test "gpg-cache exits with an error when gpg is not in PATH" {
@@ -80,7 +139,9 @@ EOF
   assert_success
   assert_output --partial "Prompting GPG passphrase"
   assert_output --partial "Passphrase cached successfully"
-  assert_file_contains "$GPG_HELPER_LOG" "agent:reloadagent /bye"
+  assert_file_contains "$GPG_HELPER_LOG" "agent:updatestartuptty /bye"
+  run grep -- 'reloadagent' "$GPG_HELPER_LOG"
+  assert_failure
   assert_file_contains "$GPG_HELPER_LOG" "gpg:--clearsign --yes"
   # Should NOT contain --local-user when no keys configured
   run grep -- '--local-user' "$GPG_HELPER_LOG"
