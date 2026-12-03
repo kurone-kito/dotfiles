@@ -214,6 +214,43 @@ EOF
   assert [ ! -e "$XDG_STATE_HOME/dotfiles/gpg-agent.conf.cksum" ]
 }
 
+@test "gpg-cache reloads the agent before priming when gpg-agent.conf changed" {
+  mkdir -p "$HOME/.gnupg" "$HOME/.config/shell/conf.d"
+  printf 'default-cache-ttl 86400\n' > "$HOME/.gnupg/gpg-agent.conf"
+  cp "$CONF_PATH" "$HOME/.config/shell/conf.d/05-gpg.sh"
+  make_mock_command tty "printf '/dev/pts/55\n'"
+  make_mock_command gpg-connect-agent "printf 'agent:%s\n' \"\$*\" >> \"${GPG_HELPER_LOG}\""
+  make_mock_command gpg "printf 'gpg:%s\n' \"\$*\" >> \"${GPG_HELPER_LOG}\"; exit 0"
+  make_mock_command git "exit 1"
+
+  run /bin/sh "$CACHE_PATH"
+
+  assert_success
+  # The reload must be the first agent call, before any signing.
+  run head -1 "$GPG_HELPER_LOG"
+  assert_output "agent:reloadagent /bye"
+  assert_file_contains "$GPG_HELPER_LOG" "gpg:--clearsign --yes"
+  assert_file_exists "$XDG_STATE_HOME/dotfiles/gpg-agent.conf.cksum"
+}
+
+@test "gpg-cache does not reload the agent when gpg-agent.conf is unchanged" {
+  mkdir -p "$HOME/.gnupg" "$HOME/.config/shell/conf.d" "$XDG_STATE_HOME/dotfiles"
+  printf 'default-cache-ttl 86400\n' > "$HOME/.gnupg/gpg-agent.conf"
+  printf '%s %s\n' "$HOME/.gnupg/gpg-agent.conf" "$(cksum < "$HOME/.gnupg/gpg-agent.conf")" > "$XDG_STATE_HOME/dotfiles/gpg-agent.conf.cksum"
+  cp "$CONF_PATH" "$HOME/.config/shell/conf.d/05-gpg.sh"
+  make_mock_command tty "printf '/dev/pts/55\n'"
+  make_mock_command gpg-connect-agent "printf 'agent:%s\n' \"\$*\" >> \"${GPG_HELPER_LOG}\""
+  make_mock_command gpg "printf 'gpg:%s\n' \"\$*\" >> \"${GPG_HELPER_LOG}\"; exit 0"
+  make_mock_command git "exit 1"
+
+  run /bin/sh "$CACHE_PATH"
+
+  assert_success
+  run grep -- 'reloadagent' "$GPG_HELPER_LOG"
+  assert_failure
+  assert_file_contains "$GPG_HELPER_LOG" "gpg:--clearsign --yes"
+}
+
 @test "gpg-cache exits with an error when gpg is not in PATH" {
   export PATH="$BATS_TEST_TMPDIR/bin"
 

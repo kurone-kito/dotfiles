@@ -40,6 +40,16 @@ if ! command -v gpg >/dev/null 2>&1; then
   exit 1
 fi
 
+# Apply a changed gpg-agent.conf before priming. The shell hook owns that
+# check and reloads the agent only when the configuration changed, so
+# sourcing it here keeps one implementation.
+gpg_hook="$HOME/.config/shell/conf.d/05-gpg.sh"
+if [ -r "$gpg_hook" ]; then
+  # shellcheck source=/dev/null
+  . "$gpg_hook"
+fi
+unset gpg_hook
+
 update_gpg_session
 
 # Collect unique signing keys
