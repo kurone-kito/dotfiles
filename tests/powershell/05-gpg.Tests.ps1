@@ -36,10 +36,10 @@ BeforeAll {
   function script:Get-GpgConfSum {
     param([string]$Path)
     if (Test-IsWindowsHost) {
-      return (Get-FileHash -Algorithm SHA256 -LiteralPath $Path).Hash
+      return "$Path $((Get-FileHash -Algorithm SHA256 -LiteralPath $Path).Hash)"
     }
     $fields = (& cksum $Path | Out-String).Trim() -split '\s+'
-    return "$($fields[0]) $($fields[1])"
+    return "$Path $($fields[0]) $($fields[1])"
   }
 
   function script:New-GpgConfFixture {
@@ -155,6 +155,19 @@ Describe '05-gpg' {
     $record = Get-GpgRecordPath
     $null = New-Item -ItemType Directory -Path (Split-Path -Parent $record) -Force
     Set-Content -LiteralPath $record -Value 'STALE' -NoNewline
+    Set-GpgAgentMock
+
+    . $script:Subject
+
+    $script:AgentCalls | Should -Contain 'reloadagent /bye'
+  }
+
+  It 'reloads the agent when the record was written for another GnuPG home' {
+    $conf = New-GpgConfFixture
+    $record = Get-GpgRecordPath
+    $null = New-Item -ItemType Directory -Path (Split-Path -Parent $record) -Force
+    $other = Join-Path (Join-Path $script:CaseRoot 'elsewhere') 'gpg-agent.conf'
+    Set-Content -LiteralPath $record -Value (Get-GpgConfSum -Path $other) -NoNewline
     Set-GpgAgentMock
 
     . $script:Subject

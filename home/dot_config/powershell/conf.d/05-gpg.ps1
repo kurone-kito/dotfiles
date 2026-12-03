@@ -36,14 +36,15 @@ if (Get-Command gpg-connect-agent -ErrorAction SilentlyContinue) {
   try {
     if (Test-Path -LiteralPath $script:DotfilesGpgConf -PathType Leaf) {
       if ($env:OS -eq 'Windows_NT') {
-        $script:DotfilesGpgSum = (
+        $hash = (
           Get-FileHash -Algorithm SHA256 -LiteralPath $script:DotfilesGpgConf -ErrorAction Stop
         ).Hash
+        $script:DotfilesGpgSum = "$script:DotfilesGpgConf $hash"
       } else {
         # Same output as the POSIX hook's `cksum < file`: "CRC SIZE".
         $cksumFields = (& cksum $script:DotfilesGpgConf 2>$null | Out-String).Trim() -split '\s+'
         if ($cksumFields.Count -ge 2) {
-          $script:DotfilesGpgSum = "$($cksumFields[0]) $($cksumFields[1])"
+          $script:DotfilesGpgSum = "$script:DotfilesGpgConf $($cksumFields[0]) $($cksumFields[1])"
         }
       }
     }

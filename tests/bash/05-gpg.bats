@@ -68,7 +68,7 @@ EOF
 @test "does not reload the agent when gpg-agent.conf matches the recorded checksum" {
   mkdir -p "$HOME/.gnupg" "$XDG_STATE_HOME/dotfiles"
   printf 'default-cache-ttl 86400\n' > "$HOME/.gnupg/gpg-agent.conf"
-  cksum < "$HOME/.gnupg/gpg-agent.conf" > "$XDG_STATE_HOME/dotfiles/gpg-agent.conf.cksum"
+  printf '%s %s\n' "$HOME/.gnupg/gpg-agent.conf" "$(cksum < "$HOME/.gnupg/gpg-agent.conf")" > "$XDG_STATE_HOME/dotfiles/gpg-agent.conf.cksum"
   make_mock_command tty "printf '/dev/pts/42\n'"
   make_mock_command gpg-connect-agent "printf '%s\n' \"\$*\" >> \"${GPG_HELPER_LOG}\""
 
@@ -105,6 +105,19 @@ EOF
   run grep -- 'reloadagent' "$GPG_HELPER_LOG"
   assert_failure
   assert_file_contains "$XDG_STATE_HOME/dotfiles/gpg-agent.conf.cksum" "1 2 stale"
+}
+
+@test "reloads the agent when the record was written for another GnuPG home" {
+  mkdir -p "$HOME/.gnupg" "$XDG_STATE_HOME/dotfiles"
+  printf 'default-cache-ttl 86400\n' > "$HOME/.gnupg/gpg-agent.conf"
+  printf '%s %s\n' "/elsewhere/.gnupg/gpg-agent.conf" "$(cksum < "$HOME/.gnupg/gpg-agent.conf")" > "$XDG_STATE_HOME/dotfiles/gpg-agent.conf.cksum"
+  make_mock_command tty "printf '/dev/pts/42\n'"
+  make_mock_command gpg-connect-agent "printf '%s\n' \"\$*\" >> \"${GPG_HELPER_LOG}\""
+
+  . "$CONF_PATH"
+
+  run head -1 "$GPG_HELPER_LOG"
+  assert_output "reloadagent /bye"
 }
 
 @test "reads gpg-agent.conf from GNUPGHOME when it is set" {

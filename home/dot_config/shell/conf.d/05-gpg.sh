@@ -15,7 +15,7 @@ if command -v gpg-connect-agent >/dev/null 2>&1; then
   if [ -r "$_dotfiles_gpg_conf" ]; then
     _dotfiles_gpg_state="${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles"
     _dotfiles_gpg_record="$_dotfiles_gpg_state/gpg-agent.conf.cksum"
-    _dotfiles_gpg_sum="$(cksum < "$_dotfiles_gpg_conf")"
+    _dotfiles_gpg_sum="$_dotfiles_gpg_conf $(cksum < "$_dotfiles_gpg_conf")"
     if [ "$_dotfiles_gpg_sum" != "$(cat "$_dotfiles_gpg_record" 2>/dev/null)" ]; then
       if gpg-connect-agent reloadagent /bye >/dev/null 2>&1; then
         mkdir -p "$_dotfiles_gpg_state" &&
