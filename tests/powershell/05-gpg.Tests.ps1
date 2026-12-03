@@ -1,5 +1,5 @@
 # Tests for the PowerShell GPG cache helper wrapper.
-# Exercises: alias creation, missing script handling, delegation, and
+# Exercises: alias creation, missing script handling, delegation, and the
 # gpg-agent config reload at profile load, which runs only when the agent
 # configuration changed since the last recorded reload.
 
@@ -8,6 +8,31 @@ BeforeAll {
   $script:Subject = Join-Path (
     (Join-Path (Join-Path (Join-Path $repoRoot 'home') 'dot_config') 'powershell\conf.d')
   ) '05-gpg.ps1'
+
+  # The configuration path the hook reads: APPDATA on Windows, HOME elsewhere.
+  function script:New-GpgConfFixture {
+    param([string]$Content = 'default-cache-ttl 86400')
+    if ($env:OS -eq 'Windows_NT') {
+      $dir = 'TestDrive:\appdata\gnupg'
+    } else {
+      $dir = 'TestDrive:\home\.gnupg'
+    }
+    $null = New-Item -ItemType Directory -Path $dir -Force
+    $path = Join-Path $dir 'gpg-agent.conf'
+    Set-Content -LiteralPath $path -Value $Content -NoNewline
+    return $path
+  }
+
+  function script:Set-GpgAgentMock {
+    $script:AgentCalls = [System.Collections.Generic.List[string]]::new()
+    function script:gpg-connect-agent {
+      $script:AgentCalls.Add(($args -join ' '))
+      $global:LASTEXITCODE = 0
+    }
+    Mock Get-Command {
+      [pscustomobject]@{ Name = 'gpg-connect-agent'; CommandType = 'Function' }
+    } -ParameterFilter { $Name -eq 'gpg-connect-agent' }
+  }
 }
 
 Describe '05-gpg' {
@@ -15,16 +40,19 @@ Describe '05-gpg' {
   BeforeEach {
     $script:OriginalHome = $HOME
     $script:OriginalAppData = $env:APPDATA
+    $script:OriginalXdgState = $env:XDG_STATE_HOME
     Remove-Item Function:\Invoke-GpgCachePassphrase -ErrorAction SilentlyContinue
     Remove-Item Alias:\gpg-cache -ErrorAction SilentlyContinue
     Set-Variable -Name HOME -Value 'TestDrive:\home' -Scope Global -Force
     $env:APPDATA = 'TestDrive:\appdata'
-    Remove-Item -LiteralPath 'TestDrive:\home\.gnupg', 'TestDrive:\home\.local' -Recurse -Force -ErrorAction SilentlyContinue
+    $env:XDG_STATE_HOME = 'TestDrive:\state'
+    Remove-Item -LiteralPath 'TestDrive:\home', 'TestDrive:\appdata', 'TestDrive:\state' -Recurse -Force -ErrorAction SilentlyContinue
   }
 
   AfterEach {
     Set-Variable -Name HOME -Value $script:OriginalHome -Scope Global -Force
     $env:APPDATA = $script:OriginalAppData
+    $env:XDG_STATE_HOME = $script:OriginalXdgState
     Remove-Item Function:\Invoke-GpgCachePassphrase -ErrorAction SilentlyContinue
     Remove-Item Alias:\gpg-cache -ErrorAction SilentlyContinue
   }
@@ -64,37 +92,21 @@ Describe '05-gpg' {
   }
 
   It 'reloads the agent once when gpg-agent.conf has no recorded checksum' {
-    New-Item -ItemType Directory -Path 'TestDrive:\home\.gnupg' -Force | Out-Null
-    Set-Content -LiteralPath 'TestDrive:\home\.gnupg\gpg-agent.conf' -Value 'default-cache-ttl 86400'
-    $script:AgentCalls = [System.Collections.Generic.List[string]]::new()
-    function script:gpg-connect-agent {
-      $script:AgentCalls.Add(($args -join ' '))
-      $global:LASTEXITCODE = 0
-    }
-    Mock Get-Command {
-      [pscustomobject]@{ Name = 'gpg-connect-agent'; CommandType = 'Function' }
-    } -ParameterFilter { $Name -eq 'gpg-connect-agent' }
+    $null = New-GpgConfFixture
+    Set-GpgAgentMock
 
     . $script:Subject
 
     $script:AgentCalls | Should -Contain 'reloadagent /bye'
-    Test-Path -LiteralPath 'TestDrive:\home\.local\state\dotfiles\gpg-agent.conf.sha256' | Should -BeTrue
+    Test-Path -LiteralPath 'TestDrive:\state\dotfiles\gpg-agent.conf.sha256' | Should -BeTrue
   }
 
   It 'does not reload the agent when gpg-agent.conf matches the recorded checksum' {
-    New-Item -ItemType Directory -Path 'TestDrive:\home\.gnupg' -Force | Out-Null
-    Set-Content -LiteralPath 'TestDrive:\home\.gnupg\gpg-agent.conf' -Value 'default-cache-ttl 86400'
-    $sum = (Get-FileHash -Algorithm SHA256 -LiteralPath 'TestDrive:\home\.gnupg\gpg-agent.conf').Hash
-    New-Item -ItemType Directory -Path 'TestDrive:\home\.local\state\dotfiles' -Force | Out-Null
-    Set-Content -LiteralPath 'TestDrive:\home\.local\state\dotfiles\gpg-agent.conf.sha256' -Value $sum -NoNewline
-    $script:AgentCalls = [System.Collections.Generic.List[string]]::new()
-    function script:gpg-connect-agent {
-      $script:AgentCalls.Add(($args -join ' '))
-      $global:LASTEXITCODE = 0
-    }
-    Mock Get-Command {
-      [pscustomobject]@{ Name = 'gpg-connect-agent'; CommandType = 'Function' }
-    } -ParameterFilter { $Name -eq 'gpg-connect-agent' }
+    $conf = New-GpgConfFixture
+    $sum = (Get-FileHash -Algorithm SHA256 -LiteralPath $conf).Hash
+    $null = New-Item -ItemType Directory -Path 'TestDrive:\state\dotfiles' -Force
+    Set-Content -LiteralPath 'TestDrive:\state\dotfiles\gpg-agent.conf.sha256' -Value $sum -NoNewline
+    Set-GpgAgentMock
 
     . $script:Subject
 
@@ -102,18 +114,10 @@ Describe '05-gpg' {
   }
 
   It 'reloads the agent when gpg-agent.conf differs from the recorded checksum' {
-    New-Item -ItemType Directory -Path 'TestDrive:\home\.gnupg' -Force | Out-Null
-    Set-Content -LiteralPath 'TestDrive:\home\.gnupg\gpg-agent.conf' -Value 'default-cache-ttl 86400'
-    New-Item -ItemType Directory -Path 'TestDrive:\home\.local\state\dotfiles' -Force | Out-Null
-    Set-Content -LiteralPath 'TestDrive:\home\.local\state\dotfiles\gpg-agent.conf.sha256' -Value 'STALE' -NoNewline
-    $script:AgentCalls = [System.Collections.Generic.List[string]]::new()
-    function script:gpg-connect-agent {
-      $script:AgentCalls.Add(($args -join ' '))
-      $global:LASTEXITCODE = 0
-    }
-    Mock Get-Command {
-      [pscustomobject]@{ Name = 'gpg-connect-agent'; CommandType = 'Function' }
-    } -ParameterFilter { $Name -eq 'gpg-connect-agent' }
+    $null = New-GpgConfFixture
+    $null = New-Item -ItemType Directory -Path 'TestDrive:\state\dotfiles' -Force
+    Set-Content -LiteralPath 'TestDrive:\state\dotfiles\gpg-agent.conf.sha256' -Value 'STALE' -NoNewline
+    Set-GpgAgentMock
 
     . $script:Subject
 
@@ -121,20 +125,22 @@ Describe '05-gpg' {
   }
 
   It 'skips the reload and leaves the record alone when gpg-agent.conf is missing' {
-    New-Item -ItemType Directory -Path 'TestDrive:\home\.local\state\dotfiles' -Force | Out-Null
-    Set-Content -LiteralPath 'TestDrive:\home\.local\state\dotfiles\gpg-agent.conf.sha256' -Value 'STALE' -NoNewline
-    $script:AgentCalls = [System.Collections.Generic.List[string]]::new()
-    function script:gpg-connect-agent {
-      $script:AgentCalls.Add(($args -join ' '))
-      $global:LASTEXITCODE = 0
-    }
-    Mock Get-Command {
-      [pscustomobject]@{ Name = 'gpg-connect-agent'; CommandType = 'Function' }
-    } -ParameterFilter { $Name -eq 'gpg-connect-agent' }
+    $null = New-Item -ItemType Directory -Path 'TestDrive:\state\dotfiles' -Force
+    Set-Content -LiteralPath 'TestDrive:\state\dotfiles\gpg-agent.conf.sha256' -Value 'STALE' -NoNewline
+    Set-GpgAgentMock
 
     . $script:Subject
 
     $script:AgentCalls | Should -Not -Contain 'reloadagent /bye'
-    Get-Content -LiteralPath 'TestDrive:\home\.local\state\dotfiles\gpg-agent.conf.sha256' -Raw | Should -Be 'STALE'
+    Get-Content -LiteralPath 'TestDrive:\state\dotfiles\gpg-agent.conf.sha256' -Raw | Should -Be 'STALE'
+  }
+
+  It 'skips the check without an error when the configuration path is a directory' {
+    $dir = if ($env:OS -eq 'Windows_NT') { 'TestDrive:\appdata\gnupg\gpg-agent.conf' } else { 'TestDrive:\home\.gnupg\gpg-agent.conf' }
+    $null = New-Item -ItemType Directory -Path $dir -Force
+    Set-GpgAgentMock
+
+    { . $script:Subject } | Should -Not -Throw
+    $script:AgentCalls | Should -Not -Contain 'reloadagent /bye'
   }
 }

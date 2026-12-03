@@ -1,7 +1,8 @@
 # GPG helper: expose the cache-priming script from ~/.local/bin.
 # Re-read the agent configuration only when it changed since the last reload:
 # a reload flushes the passphrase cache, so an unconditional reload on every
-# profile load would discard the cache that gpg-cache primed.
+# profile load would discard the cache that gpg-cache primed. An unreadable
+# configuration skips the check without an error.
 $script:DotfilesGpgCacheScript = Join-Path (
   (Join-Path (Join-Path $HOME '.local') 'bin')
 ) 'gpg-cache.ps1'
@@ -11,25 +12,49 @@ if ($env:OS -eq 'Windows_NT') {
 } else {
   $script:DotfilesGpgConf = Join-Path (Join-Path $HOME '.gnupg') 'gpg-agent.conf'
 }
+if ($env:XDG_STATE_HOME) {
+  $script:DotfilesGpgStateRoot = $env:XDG_STATE_HOME
+} else {
+  $script:DotfilesGpgStateRoot = Join-Path (Join-Path $HOME '.local') 'state'
+}
 $script:DotfilesGpgRecord = Join-Path (
-  Join-Path (Join-Path (Join-Path $HOME '.local') 'state') 'dotfiles'
+  Join-Path $script:DotfilesGpgStateRoot 'dotfiles'
 ) 'gpg-agent.conf.sha256'
 
-if ((Test-Path -LiteralPath $script:DotfilesGpgConf -PathType Leaf) -and
-    (Get-Command gpg-connect-agent -ErrorAction SilentlyContinue)) {
-  $script:DotfilesGpgSum = (Get-FileHash -Algorithm SHA256 -LiteralPath $script:DotfilesGpgConf).Hash
-  $script:DotfilesGpgRecorded = ''
-  if (Test-Path -LiteralPath $script:DotfilesGpgRecord -PathType Leaf) {
-    $script:DotfilesGpgRecorded = (Get-Content -LiteralPath $script:DotfilesGpgRecord -Raw).Trim()
-  }
-  if ($script:DotfilesGpgSum -ne $script:DotfilesGpgRecorded) {
-    try {
-      & gpg-connect-agent reloadagent /bye 2>$null | Out-Null
-    } catch [System.Exception] {
+if (Get-Command gpg-connect-agent -ErrorAction SilentlyContinue) {
+  $script:DotfilesGpgSum = $null
+  try {
+    if (Test-Path -LiteralPath $script:DotfilesGpgConf -PathType Leaf) {
+      $script:DotfilesGpgSum = (
+        Get-FileHash -Algorithm SHA256 -LiteralPath $script:DotfilesGpgConf -ErrorAction Stop
+      ).Hash
     }
-    if ($LASTEXITCODE -eq 0) {
-      $null = New-Item -ItemType Directory -Path (Split-Path -Parent $script:DotfilesGpgRecord) -Force
-      Set-Content -LiteralPath $script:DotfilesGpgRecord -Value $script:DotfilesGpgSum -NoNewline
+  } catch {
+    $script:DotfilesGpgSum = $null
+  }
+  if ($script:DotfilesGpgSum) {
+    $script:DotfilesGpgRecorded = ''
+    try {
+      if (Test-Path -LiteralPath $script:DotfilesGpgRecord -PathType Leaf) {
+        $script:DotfilesGpgRecorded = (
+          Get-Content -LiteralPath $script:DotfilesGpgRecord -Raw -ErrorAction Stop
+        ).Trim()
+      }
+    } catch {
+      $script:DotfilesGpgRecorded = ''
+    }
+    if ($script:DotfilesGpgSum -ne $script:DotfilesGpgRecorded) {
+      try {
+        & gpg-connect-agent reloadagent /bye 2>$null | Out-Null
+      } catch {
+      }
+      if ($LASTEXITCODE -eq 0) {
+        try {
+          $null = New-Item -ItemType Directory -Path (Split-Path -Parent $script:DotfilesGpgRecord) -Force -ErrorAction Stop
+          Set-Content -LiteralPath $script:DotfilesGpgRecord -Value $script:DotfilesGpgSum -NoNewline -ErrorAction Stop
+        } catch {
+        }
+      }
     }
   }
 }
