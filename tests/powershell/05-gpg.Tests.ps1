@@ -1,7 +1,8 @@
 # Tests for the PowerShell GPG cache helper wrapper.
 # Exercises: alias creation, missing script handling, delegation, and the
 # gpg-agent config reload at profile load, which runs only when the agent
-# configuration changed since the last recorded reload.
+# configuration changed since the last recorded reload, or was removed after
+# it was recorded.
 #
 # Paths come from $TestDrive (a real directory), not from the TestDrive: drive,
 # so Windows and Unix resolve them the same way.
@@ -51,10 +52,12 @@ BeforeAll {
   }
 
   function script:Set-GpgAgentMock {
+    param([int]$ReloadExitCode = 0)
     $script:AgentCalls = [System.Collections.Generic.List[string]]::new()
+    $script:AgentReloadExitCode = $ReloadExitCode
     function script:gpg-connect-agent {
       $script:AgentCalls.Add(($args -join ' '))
-      $global:LASTEXITCODE = 0
+      $global:LASTEXITCODE = if ($args[0] -eq 'reloadagent') { $script:AgentReloadExitCode } else { 0 }
     }
     Mock Get-Command {
       [pscustomobject]@{ Name = 'gpg-connect-agent'; CommandType = 'Function' }
@@ -178,7 +181,7 @@ Describe '05-gpg' {
     $script:AgentCalls | Should -Contain 'reloadagent /bye'
   }
 
-  It 'skips the reload and leaves the record alone when gpg-agent.conf is missing' {
+  It 'does not reload when gpg-agent.conf is missing and no record names its path' {
     $record = Get-GpgRecordPath
     $null = New-Item -ItemType Directory -Path (Split-Path -Parent $record) -Force
     Set-Content -LiteralPath $record -Value 'STALE' -NoNewline
@@ -188,6 +191,34 @@ Describe '05-gpg' {
 
     $script:AgentCalls | Should -Not -Contain 'reloadagent /bye'
     Get-Content -LiteralPath $record -Raw | Should -Be 'STALE'
+  }
+
+  It 'reloads the agent once and forgets the record when the recorded gpg-agent.conf was removed' {
+    $conf = New-GpgConfFixture
+    $record = Get-GpgRecordPath
+    $null = New-Item -ItemType Directory -Path (Split-Path -Parent $record) -Force
+    Set-Content -LiteralPath $record -Value (Get-GpgConfSum -Path $conf) -NoNewline
+    Remove-Item -LiteralPath $conf -Force
+    Set-GpgAgentMock
+
+    . $script:Subject
+
+    $script:AgentCalls | Should -Contain 'reloadagent /bye'
+    Test-Path -LiteralPath $record | Should -BeFalse
+  }
+
+  It 'keeps the record when the reload fails after gpg-agent.conf was removed' {
+    $conf = New-GpgConfFixture
+    $record = Get-GpgRecordPath
+    $null = New-Item -ItemType Directory -Path (Split-Path -Parent $record) -Force
+    Set-Content -LiteralPath $record -Value (Get-GpgConfSum -Path $conf) -NoNewline
+    Remove-Item -LiteralPath $conf -Force
+    Set-GpgAgentMock -ReloadExitCode 1
+
+    . $script:Subject
+
+    $script:AgentCalls | Should -Contain 'reloadagent /bye'
+    Test-Path -LiteralPath $record | Should -BeTrue
   }
 
   It 'reads gpg-agent.conf from GNUPGHOME when it is set' {
@@ -204,9 +235,13 @@ Describe '05-gpg' {
   It 'skips the check without an error when the configuration path is a directory' {
     $conf = Get-GpgConfPath
     $null = New-Item -ItemType Directory -Path $conf -Force
+    $record = Get-GpgRecordPath
+    $null = New-Item -ItemType Directory -Path (Split-Path -Parent $record) -Force
+    Set-Content -LiteralPath $record -Value "$conf 1 2" -NoNewline
     Set-GpgAgentMock
 
     { . $script:Subject } | Should -Not -Throw
     $script:AgentCalls | Should -Not -Contain 'reloadagent /bye'
+    Get-Content -LiteralPath $record -Raw | Should -Be "$conf 1 2"
   }
 }

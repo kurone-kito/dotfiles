@@ -94,7 +94,7 @@ EOF
   assert_file_contains "$XDG_STATE_HOME/dotfiles/gpg-agent.conf.cksum" "$output"
 }
 
-@test "skips the reload and leaves the record alone when gpg-agent.conf is missing" {
+@test "does not reload when gpg-agent.conf is missing and no record names its path" {
   mkdir -p "$XDG_STATE_HOME/dotfiles"
   printf '1 2 stale\n' > "$XDG_STATE_HOME/dotfiles/gpg-agent.conf.cksum"
   make_mock_command tty "printf '/dev/pts/42\n'"
@@ -105,6 +105,54 @@ EOF
   run grep -- 'reloadagent' "$GPG_HELPER_LOG"
   assert_failure
   assert_file_contains "$XDG_STATE_HOME/dotfiles/gpg-agent.conf.cksum" "1 2 stale"
+}
+
+@test "reloads the agent once and forgets the record when the recorded gpg-agent.conf was removed" {
+  mkdir -p "$HOME/.gnupg" "$XDG_STATE_HOME/dotfiles"
+  printf 'default-cache-ttl 86400\n' > "$HOME/.gnupg/gpg-agent.conf"
+  printf '%s %s\n' "$HOME/.gnupg/gpg-agent.conf" "$(cksum < "$HOME/.gnupg/gpg-agent.conf")" > "$XDG_STATE_HOME/dotfiles/gpg-agent.conf.cksum"
+  rm -f "$HOME/.gnupg/gpg-agent.conf"
+  make_mock_command tty "printf '/dev/pts/42\n'"
+  make_mock_command gpg-connect-agent "printf '%s\n' \"\$*\" >> \"${GPG_HELPER_LOG}\""
+
+  . "$CONF_PATH"
+
+  run head -1 "$GPG_HELPER_LOG"
+  assert_output "reloadagent /bye"
+  assert [ ! -e "$XDG_STATE_HOME/dotfiles/gpg-agent.conf.cksum" ]
+
+  # With the record forgotten, the next shell has nothing left to reload.
+  : > "$GPG_HELPER_LOG"
+  . "$CONF_PATH"
+  run grep -- 'reloadagent' "$GPG_HELPER_LOG"
+  assert_failure
+}
+
+@test "keeps the record when the reload fails after gpg-agent.conf was removed" {
+  mkdir -p "$HOME/.gnupg" "$XDG_STATE_HOME/dotfiles"
+  printf 'default-cache-ttl 86400\n' > "$HOME/.gnupg/gpg-agent.conf"
+  printf '%s %s\n' "$HOME/.gnupg/gpg-agent.conf" "$(cksum < "$HOME/.gnupg/gpg-agent.conf")" > "$XDG_STATE_HOME/dotfiles/gpg-agent.conf.cksum"
+  rm -f "$HOME/.gnupg/gpg-agent.conf"
+  make_mock_command tty "printf '/dev/pts/42\n'"
+  make_mock_command gpg-connect-agent "printf '%s\n' \"\$*\" >> \"${GPG_HELPER_LOG}\"; if [ \"\$1\" = reloadagent ]; then exit 1; fi"
+
+  . "$CONF_PATH"
+
+  assert_file_contains "$GPG_HELPER_LOG" "reloadagent /bye"
+  assert_file_exists "$XDG_STATE_HOME/dotfiles/gpg-agent.conf.cksum"
+}
+
+@test "skips a directory at the configuration path and leaves the record alone" {
+  mkdir -p "$HOME/.gnupg/gpg-agent.conf" "$XDG_STATE_HOME/dotfiles"
+  printf '%s %s\n' "$HOME/.gnupg/gpg-agent.conf" "1 2" > "$XDG_STATE_HOME/dotfiles/gpg-agent.conf.cksum"
+  make_mock_command tty "printf '/dev/pts/42\n'"
+  make_mock_command gpg-connect-agent "printf '%s\n' \"\$*\" >> \"${GPG_HELPER_LOG}\""
+
+  . "$CONF_PATH"
+
+  run grep -- 'reloadagent' "$GPG_HELPER_LOG"
+  assert_failure
+  assert_file_contains "$XDG_STATE_HOME/dotfiles/gpg-agent.conf.cksum" "1 2"
 }
 
 @test "reloads the agent when the record was written for another GnuPG home" {
