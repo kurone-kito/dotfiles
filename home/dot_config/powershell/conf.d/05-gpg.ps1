@@ -46,7 +46,7 @@ if (Get-Command gpg-connect-agent -ErrorAction SilentlyContinue) {
     $script:DotfilesGpgRecorded = ''
   }
   try {
-    if (Test-Path -LiteralPath $script:DotfilesGpgConf -PathType Leaf) {
+    if (Test-Path -LiteralPath $script:DotfilesGpgConf -PathType Leaf -ErrorAction SilentlyContinue) {
       if ($env:OS -eq 'Windows_NT') {
         $hash = (
           Get-FileHash -Algorithm SHA256 -LiteralPath $script:DotfilesGpgConf -ErrorAction Stop
@@ -59,12 +59,18 @@ if (Get-Command gpg-connect-agent -ErrorAction SilentlyContinue) {
           $script:DotfilesGpgSum = "$script:DotfilesGpgConf $($cksumFields[0]) $($cksumFields[1])"
         }
       }
-    } elseif (-not (Test-Path -LiteralPath $script:DotfilesGpgConf)) {
-      # Removed since it was recorded. A record for another path says nothing
-      # about this one, so only a record that names this path triggers a reload.
-      $script:DotfilesGpgReload = $script:DotfilesGpgRecorded.StartsWith(
-        "$script:DotfilesGpgConf ", [System.StringComparison]::Ordinal
-      )
+    } elseif (Test-Path -LiteralPath (Split-Path -Parent $script:DotfilesGpgConf) -PathType Container -ErrorAction SilentlyContinue) {
+      # Removed since it was recorded. Test-Path also returns false when the
+      # probe is denied, so only a confirmed not-found counts as removed.
+      try {
+        $null = Get-Item -LiteralPath $script:DotfilesGpgConf -Force -ErrorAction Stop
+      } catch [System.Management.Automation.ItemNotFoundException] {
+        # A record for another path says nothing about this one, so only a
+        # record that names this path triggers a reload.
+        $script:DotfilesGpgReload = $script:DotfilesGpgRecorded.StartsWith(
+          "$script:DotfilesGpgConf ", [System.StringComparison]::Ordinal
+        )
+      }
     }
   } catch {
     $script:DotfilesGpgSum = $null

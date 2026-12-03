@@ -165,6 +165,24 @@ Describe '05-gpg' {
     $script:AgentCalls | Should -Contain 'reloadagent /bye'
   }
 
+  # Unix only, and not as root: root ignores directory permissions.
+  It 'does not reload when the recorded configuration cannot be probed' -Skip:(($IsWindows -ne $false) -or ((& id -u) -eq '0')) {
+    $conf = New-GpgConfFixture
+    $record = Get-GpgRecordPath
+    $null = New-Item -ItemType Directory -Path (Split-Path -Parent $record) -Force
+    Set-Content -LiteralPath $record -Value (Get-GpgConfSum -Path $conf) -NoNewline
+    $dir = Split-Path -Parent $conf
+    & chmod 000 $dir
+    try {
+      Set-GpgAgentMock
+
+      { . $script:Subject } | Should -Not -Throw
+      $script:AgentCalls | Should -Not -Contain 'reloadagent /bye'
+    } finally {
+      & chmod 700 $dir
+    }
+  }
+
   It 'reloads the agent when the record was written for another GnuPG home' {
     $conf = New-GpgConfFixture
     $record = Get-GpgRecordPath

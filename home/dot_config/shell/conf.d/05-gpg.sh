@@ -26,9 +26,12 @@ if command -v gpg-connect-agent >/dev/null 2>&1; then
       _dotfiles_gpg_cks="$(cksum < "$_dotfiles_gpg_conf")"; then
       _dotfiles_gpg_sum="$_dotfiles_gpg_conf $_dotfiles_gpg_cks"
     fi
-  elif [ ! -e "$_dotfiles_gpg_conf" ]; then
-    # Removed since it was recorded. A record for another path says nothing
-    # about this one, so only a record that names this path triggers a reload.
+  elif [ -d "${_dotfiles_gpg_conf%/*}" ] && [ -x "${_dotfiles_gpg_conf%/*}" ] &&
+    [ ! -e "$_dotfiles_gpg_conf" ]; then
+    # Removed since it was recorded. The directory must be searchable, because
+    # [ -e ] also returns false when the probe is denied. A record for another
+    # path says nothing about this one, so only a record that names this path
+    # triggers a reload.
     case "$_dotfiles_gpg_recorded" in
       "$_dotfiles_gpg_conf "*) _dotfiles_gpg_reload=1 ;;
     esac

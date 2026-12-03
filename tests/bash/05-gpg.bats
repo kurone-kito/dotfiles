@@ -21,6 +21,8 @@ setup() {
 }
 
 teardown() {
+  # A test may leave the GnuPG home unsearchable; restore it so bats can clean up.
+  chmod 700 "$HOME/.gnupg" 2>/dev/null || true
   export PATH="$_ORIG_PATH"
   unset GPG_TTY
 }
@@ -153,6 +155,23 @@ EOF
   run grep -- 'reloadagent' "$GPG_HELPER_LOG"
   assert_failure
   assert_file_contains "$XDG_STATE_HOME/dotfiles/gpg-agent.conf.cksum" "1 2"
+}
+
+@test "does not reload when the recorded configuration cannot be probed" {
+  [ "$(id -u)" = 0 ] && skip "root ignores directory permissions"
+  mkdir -p "$HOME/.gnupg" "$XDG_STATE_HOME/dotfiles"
+  printf 'default-cache-ttl 86400\n' > "$HOME/.gnupg/gpg-agent.conf"
+  printf '%s %s\n' "$HOME/.gnupg/gpg-agent.conf" "$(cksum < "$HOME/.gnupg/gpg-agent.conf")" > "$XDG_STATE_HOME/dotfiles/gpg-agent.conf.cksum"
+  chmod 000 "$HOME/.gnupg"
+  make_mock_command tty "printf '/dev/pts/42\n'"
+  make_mock_command gpg-connect-agent "printf '%s\n' \"\$*\" >> \"${GPG_HELPER_LOG}\""
+
+  . "$CONF_PATH"
+
+  run grep -- 'reloadagent' "$GPG_HELPER_LOG"
+  assert_failure
+  chmod 700 "$HOME/.gnupg"
+  assert_file_contains "$XDG_STATE_HOME/dotfiles/gpg-agent.conf.cksum" "$HOME/.gnupg/gpg-agent.conf"
 }
 
 @test "reloads the agent when the record was written for another GnuPG home" {
