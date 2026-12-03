@@ -187,6 +187,29 @@ EOF
   assert_output "reloadagent /bye"
 }
 
+@test "normalizes a trailing slash in GNUPGHOME so the record matches the same home" {
+  export GNUPGHOME="$BATS_TEST_TMPDIR/gnupghome/"
+  mkdir -p "$BATS_TEST_TMPDIR/gnupghome"
+  printf 'default-cache-ttl 86400\n' > "$BATS_TEST_TMPDIR/gnupghome/gpg-agent.conf"
+  make_mock_command tty "printf '/dev/pts/42\n'"
+  make_mock_command gpg-connect-agent "printf '%s\n' \"\$*\" >> \"${GPG_HELPER_LOG}\""
+
+  . "$CONF_PATH"
+
+  run head -1 "$GPG_HELPER_LOG"
+  assert_output "reloadagent /bye"
+  assert_file_contains "$XDG_STATE_HOME/dotfiles/gpg-agent.conf.cksum" "$BATS_TEST_TMPDIR/gnupghome/gpg-agent.conf "
+  run grep -c -- '//' "$XDG_STATE_HOME/dotfiles/gpg-agent.conf.cksum"
+  assert_output "0"
+
+  # The same home without the slash must match the record and not reload.
+  export GNUPGHOME="$BATS_TEST_TMPDIR/gnupghome"
+  : > "$GPG_HELPER_LOG"
+  . "$CONF_PATH"
+  run grep -- 'reloadagent' "$GPG_HELPER_LOG"
+  assert_failure
+}
+
 @test "reads gpg-agent.conf from GNUPGHOME when it is set" {
   export GNUPGHOME="$BATS_TEST_TMPDIR/gnupghome"
   mkdir -p "$GNUPGHOME" "$HOME/.gnupg"

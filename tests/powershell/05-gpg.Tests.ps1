@@ -239,6 +239,20 @@ Describe '05-gpg' {
     Test-Path -LiteralPath $record | Should -BeTrue
   }
 
+  It 'records a normalized configuration path for a GNUPGHOME with a trailing separator' {
+    $gnupgDir = Join-Path $script:CaseRoot 'gnupghome'
+    $null = New-Item -ItemType Directory -Path $gnupgDir -Force
+    Set-Content -LiteralPath (Join-Path $gnupgDir 'gpg-agent.conf') -Value 'default-cache-ttl 86400' -NoNewline
+    $env:GNUPGHOME = $gnupgDir + [System.IO.Path]::DirectorySeparatorChar
+    Set-GpgAgentMock
+
+    . $script:Subject
+
+    $recorded = (Get-Content -LiteralPath (Get-GpgRecordPath) -Raw).Trim()
+    $expected = (Join-Path $gnupgDir 'gpg-agent.conf') + ' '
+    $recorded.StartsWith($expected, [System.StringComparison]::Ordinal) | Should -BeTrue
+  }
+
   It 'reads gpg-agent.conf from GNUPGHOME when it is set' {
     $env:GNUPGHOME = Join-Path $script:CaseRoot 'gnupghome'
     $null = New-Item -ItemType Directory -Path $env:GNUPGHOME -Force

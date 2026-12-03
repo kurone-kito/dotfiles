@@ -13,7 +13,11 @@ if _dotfiles_gpg_tty="$(tty 2>/dev/null)"; then
 fi
 
 if command -v gpg-connect-agent >/dev/null 2>&1; then
-  _dotfiles_gpg_conf="${GNUPGHOME:-$HOME/.gnupg}/gpg-agent.conf"
+  # A trailing slash in GNUPGHOME would record "//"; PowerShell's Join-Path
+  # drops it, so strip it here to keep both hooks on one record.
+  _dotfiles_gpg_home="${GNUPGHOME:-$HOME/.gnupg}"
+  _dotfiles_gpg_home="${_dotfiles_gpg_home%/}"
+  _dotfiles_gpg_conf="$_dotfiles_gpg_home/gpg-agent.conf"
   _dotfiles_gpg_state="${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles"
   _dotfiles_gpg_record="$_dotfiles_gpg_state/gpg-agent.conf.cksum"
   _dotfiles_gpg_recorded="$(cat "$_dotfiles_gpg_record" 2>/dev/null || true)"
@@ -49,7 +53,7 @@ if command -v gpg-connect-agent >/dev/null 2>&1; then
       rm -f "$_dotfiles_gpg_record"
     fi
   fi
-  unset _dotfiles_gpg_conf _dotfiles_gpg_state _dotfiles_gpg_record \
+  unset _dotfiles_gpg_home _dotfiles_gpg_conf _dotfiles_gpg_state _dotfiles_gpg_record \
     _dotfiles_gpg_recorded _dotfiles_gpg_sum _dotfiles_gpg_cks \
     _dotfiles_gpg_reload
   gpg-connect-agent updatestartuptty /bye >/dev/null 2>&1 || true
