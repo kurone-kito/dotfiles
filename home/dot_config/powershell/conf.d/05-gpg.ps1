@@ -1,16 +1,20 @@
 # GPG helper: expose the cache-priming script from ~/.local/bin.
 # Re-read the agent configuration only when it changed since the last reload:
 # a reload flushes the passphrase cache, so an unconditional reload on every
-# profile load would discard the cache that gpg-cache primed. An unreadable
-# configuration skips the check without an error.
+# profile load would discard the cache that gpg-cache primed. On Unix the
+# record uses the same cksum format and file name as the POSIX hook, so both
+# hooks agree on one record. An unreadable configuration skips the check
+# without an error.
 $script:DotfilesGpgCacheScript = Join-Path (
   (Join-Path (Join-Path $HOME '.local') 'bin')
 ) 'gpg-cache.ps1'
 
 if ($env:OS -eq 'Windows_NT') {
   $script:DotfilesGpgConf = Join-Path (Join-Path $env:APPDATA 'gnupg') 'gpg-agent.conf'
+  $script:DotfilesGpgRecordName = 'gpg-agent.conf.sha256'
 } else {
   $script:DotfilesGpgConf = Join-Path (Join-Path $HOME '.gnupg') 'gpg-agent.conf'
+  $script:DotfilesGpgRecordName = 'gpg-agent.conf.cksum'
 }
 if ($env:XDG_STATE_HOME) {
   $script:DotfilesGpgStateRoot = $env:XDG_STATE_HOME
@@ -19,15 +23,23 @@ if ($env:XDG_STATE_HOME) {
 }
 $script:DotfilesGpgRecord = Join-Path (
   Join-Path $script:DotfilesGpgStateRoot 'dotfiles'
-) 'gpg-agent.conf.sha256'
+) $script:DotfilesGpgRecordName
 
 if (Get-Command gpg-connect-agent -ErrorAction SilentlyContinue) {
   $script:DotfilesGpgSum = $null
   try {
     if (Test-Path -LiteralPath $script:DotfilesGpgConf -PathType Leaf) {
-      $script:DotfilesGpgSum = (
-        Get-FileHash -Algorithm SHA256 -LiteralPath $script:DotfilesGpgConf -ErrorAction Stop
-      ).Hash
+      if ($env:OS -eq 'Windows_NT') {
+        $script:DotfilesGpgSum = (
+          Get-FileHash -Algorithm SHA256 -LiteralPath $script:DotfilesGpgConf -ErrorAction Stop
+        ).Hash
+      } else {
+        # Same output as the POSIX hook's `cksum < file`: "CRC SIZE".
+        $cksumFields = (& cksum $script:DotfilesGpgConf 2>$null | Out-String).Trim() -split '\s+'
+        if ($cksumFields.Count -ge 2) {
+          $script:DotfilesGpgSum = "$($cksumFields[0]) $($cksumFields[1])"
+        }
+      }
     }
   } catch {
     $script:DotfilesGpgSum = $null
