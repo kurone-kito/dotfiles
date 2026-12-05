@@ -56,10 +56,6 @@ function global:Update-DotfilesGpgSession {
 
   if (Get-Command gpg-connect-agent -ErrorAction SilentlyContinue) {
     try {
-      & gpg-connect-agent reloadagent /bye 2>$null | Out-Null
-    } catch [System.Exception] {
-    }
-    try {
       & gpg-connect-agent updatestartuptty /bye 2>$null | Out-Null
     } catch [System.Exception] {
     }
@@ -105,6 +101,14 @@ function global:Invoke-DotfilesGpgCachePassphrase {
 }
 
 if ($env:DOTFILES_TEST_GPG_CACHE_SKIP_MAIN -ne '1') {
+  # Apply a changed gpg-agent.conf before priming. The profile hook owns that
+  # check and reloads the agent only when the configuration changed. It is
+  # loaded here, not in the functions above, so the tests never run it.
+  $gpgHook = Join-Path (Join-Path (Join-Path (Join-Path $HOME '.config') 'powershell') 'conf.d') '05-gpg.ps1'
+  if (Test-Path -LiteralPath $gpgHook -PathType Leaf) {
+    . $gpgHook
+  }
+
   if (Invoke-DotfilesGpgCachePassphrase) {
     exit 0
   }

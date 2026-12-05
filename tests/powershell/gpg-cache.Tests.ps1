@@ -1,6 +1,6 @@
 # Tests for the PowerShell gpg-cache script.
 # Exercises: gpg detection, tty/agent session updates, signing-key
-# discovery, multi-key priming, reloadagent, success, and failure.
+# discovery, multi-key priming, updatestartuptty, success, and failure.
 
 BeforeAll {
   $script:Subject = Join-Path $PSScriptRoot `
@@ -71,7 +71,7 @@ Describe 'gpg-cache' {
     $env:GPG_TTY | Should -Be '/dev/pts/99'
   }
 
-  It 'calls gpg-connect-agent reloadagent then updatestartuptty' {
+  It 'calls updatestartuptty and never reloadagent' {
     $script:DotfilesAgentCalls = [System.Collections.Generic.List[string]]::new()
     function script:gpg-connect-agent {
       $script:DotfilesAgentCalls.Add(($args -join ' '))
@@ -84,8 +84,8 @@ Describe 'gpg-cache' {
 
     Update-DotfilesGpgSession
 
-    $script:DotfilesAgentCalls[0] | Should -Be 'reloadagent /bye'
-    $script:DotfilesAgentCalls[1] | Should -Be 'updatestartuptty /bye'
+    $script:DotfilesAgentCalls | Should -Not -Contain 'reloadagent /bye'
+    $script:DotfilesAgentCalls[0] | Should -Be 'updatestartuptty /bye'
   }
 
   It 'reads signing key from git config' {
