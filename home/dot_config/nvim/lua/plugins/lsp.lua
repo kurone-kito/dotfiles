@@ -14,7 +14,6 @@ return {
         automatic_enable = false,
         ensure_installed = {
           "ts_ls",
-          "eslint",
           "html",
           "cssls",
           "jsonls",
@@ -50,7 +49,6 @@ return {
       -- Server configurations via vim.lsp.config (Nvim 0.11+)
       local servers = {
         ts_ls = {},
-        eslint = {},
         html = {},
         cssls = {},
         jsonls = {
