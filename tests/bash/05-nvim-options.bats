@@ -20,6 +20,7 @@ setup() {
   PROBE_LUA="$BATS_TEST_TMPDIR/probe.lua"
   PASTE_LUA="$BATS_TEST_TMPDIR/paste.lua"
   YANK_LUA="$BATS_TEST_TMPDIR/yank.lua"
+  YANK_NOTES="$BATS_TEST_TMPDIR/yank-notes.txt"
   INIT_LUA="$BATS_TEST_TMPDIR/init-wsl.lua"
   STARTED_FILE="$BATS_TEST_TMPDIR/started"
   EMPTY_BIN="$BATS_TEST_TMPDIR/empty-bin"
@@ -109,6 +110,7 @@ write_clip_stub() {
 #!/bin/sh
 printf '%s\n' "clip.exe" >> "$WIN_LOG"
 cat > "$CLIP_STDIN"
+exit "${CLIP_EXIT:-0}"
 SH
   chmod +x "$1"
 }
@@ -216,7 +218,20 @@ vim.fn.has = function(feature)
   end
   return real_has(feature)
 end
+local notes = {}
+vim.notify = function(msg)
+  notes[#notes + 1] = msg
+end
 dofile(os.getenv("NVIM_TEST_OPTIONS"))
+-- The clipboard copy runs after the script finishes, so the notes are
+-- written when nvim is about to quit.
+vim.api.nvim_create_autocmd("VimLeavePre", {
+  callback = function()
+    local out = assert(io.open(os.getenv("YANK_NOTES"), "w"))
+    out:write(table.concat(notes, "\n"))
+    out:close()
+  end,
+})
 vim.api.nvim_buf_set_lines(0, 0, -1, false, { "hello" })
 vim.cmd("normal! yy")
 LUA
@@ -285,7 +300,7 @@ run_yank_probe() {
     return 1
   fi
   run "$timeout_cmd" 15 env -u WAYLAND_DISPLAY -u TMUX -u DISPLAY \
-    PATH="$path" NVIM_TEST_WSL=1 NVIM_TEST_OPTIONS="$OPTIONS_LUA" \
+    PATH="$path" NVIM_TEST_WSL=1 NVIM_TEST_OPTIONS="$OPTIONS_LUA" YANK_NOTES="$YANK_NOTES" \
     "$NVIM_BIN" --headless -n -i NONE -u NONE -c "luafile $YANK_LUA" -c 'qa!'
 }
 
@@ -438,6 +453,23 @@ stop_recorded_pids() {
   assert_success
   run cmp -s <(printf 'hello\n') "$CLIP_STDIN"
   assert_success
+}
+
+@test "yy with a failing clip.exe warns and does not raise" {
+  require_nvim
+  export CLIP_EXIT=1
+  run_yank_probe "$WIN_BIN"
+  assert_success
+  run grep -F 'clip.exe could not copy to the Windows clipboard' "$YANK_NOTES"
+  assert_success
+}
+
+@test "yy with a working clip.exe emits no warning" {
+  require_nvim
+  run_yank_probe "$WIN_BIN"
+  assert_success
+  run test -s "$YANK_NOTES"
+  assert_failure
 }
 
 @test "paste logs powershell.exe with -NoLogo -NoProfile -Command before the expression" {

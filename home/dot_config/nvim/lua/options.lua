@@ -43,7 +43,18 @@ if vim.fn.has("wsl") == 1 then
     if regtype == "V" then
       text = text .. "\n"
     end
-    vim.system({ "clip.exe" }, { stdin = text }):wait(5000)
+    -- Same two-wait bound as paste. A failed or timed-out copy warns, so the
+    -- user knows the Windows clipboard did not change.
+    local ok, job = pcall(vim.system, { "clip.exe" }, { stdin = text })
+    local waited, result = false, nil
+    if ok then
+      waited, result = pcall(function()
+        return job:wait(2500)
+      end)
+    end
+    if not ok or not waited or not result or result.code ~= 0 or (result.signal or 0) ~= 0 then
+      vim.notify("clip.exe could not copy to the Windows clipboard", vim.log.levels.WARN)
+    end
   end
 
   local function paste()
