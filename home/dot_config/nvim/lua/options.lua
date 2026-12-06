@@ -27,11 +27,60 @@ opt.smartcase = true
 
 -- Editing
 opt.backspace = { "indent", "eol", "start" }
--- On WSL, select the win32yank provider before enabling unnamedplus. Without
+-- On WSL, select the clip.exe provider before enabling unnamedplus. Without
 -- it, Neovim probes `xsel -o -b` at startup when DISPLAY is set, and that
 -- probe can block on WSL. Keep this assignment above the clipboard option.
+-- clip.exe copies and powershell.exe pastes; both ship with Windows.
 if vim.fn.has("wsl") == 1 then
-  vim.g.clipboard = "win32yank"
+  local function copy(lines, regtype)
+    -- Neovim passes a linewise register with a trailing empty item, which is
+    -- not a line of its own; drop it before adding the final newline.
+    local items = vim.deepcopy(lines)
+    if regtype == "V" and items[#items] == "" then
+      table.remove(items)
+    end
+    local text = table.concat(items, "\n")
+    if regtype == "V" then
+      text = text .. "\n"
+    end
+    vim.system({ "clip.exe" }, { stdin = text }):wait(5000)
+  end
+
+  local function paste()
+    local ok, job = pcall(vim.system, {
+      "powershell.exe",
+      "-NoLogo",
+      "-NoProfile",
+      "-Command",
+      "[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false; [Console]::Out.Write([string](Get-Clipboard -Raw))",
+    })
+    if not ok then
+      return { { "" }, "v" }
+    end
+    local waited, result = pcall(function()
+      return job:wait(5000)
+    end)
+    if not waited or result.code ~= 0 or (result.signal or 0) ~= 0 then
+      return { { "" }, "v" }
+    end
+    local output = result.stdout or ""
+    if output == "" then
+      return { { "" }, "v" }
+    end
+    local lines = vim.split(output, "\n", { plain = true })
+    for i, line in ipairs(lines) do
+      lines[i] = (line:gsub("\r$", ""))
+    end
+    local regtype = output:sub(-1) == "\n" and "V" or "v"
+    return { lines, regtype }
+  end
+
+  vim.g.clipboard = {
+    name = "WSL clip.exe",
+    cache_enabled = 0,
+    copy = { ["+"] = copy, ["*"] = copy },
+    paste = { ["+"] = paste, ["*"] = paste },
+  }
 end
 opt.clipboard = "unnamedplus"
 opt.showmatch = true
