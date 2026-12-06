@@ -57,10 +57,12 @@ if vim.fn.has("wsl") == 1 then
     if not ok then
       return { { "" }, "v" }
     end
+    -- wait() can run a second interval after SIGKILL, and returns nil when
+    -- that second wait expires. Two 2.5 s waits keep one paste within 5 s.
     local waited, result = pcall(function()
-      return job:wait(5000)
+      return job:wait(2500)
     end)
-    if not waited or result.code ~= 0 or (result.signal or 0) ~= 0 then
+    if not waited or not result or result.code ~= 0 or (result.signal or 0) ~= 0 then
       return { { "" }, "v" }
     end
     local output = result.stdout or ""
