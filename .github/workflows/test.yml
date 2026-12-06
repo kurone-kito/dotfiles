@@ -80,6 +80,9 @@ jobs:
       # Fail, instead of skip, the real-daemon case of with-pueue.bats when
       # pueue or pueued is missing from PATH.
       REQUIRE_REAL_PUEUE: "1"
+      # Fail, instead of skip, the Neovim and tmux cases of
+      # 05-nvim-options.bats when nvim, tmux, or timeout is missing.
+      REQUIRE_NVIM: "1"
     steps:
       - uses: actions/checkout@v7
         with:
@@ -153,6 +156,34 @@ jobs:
           if ! command -v zsh >/dev/null 2>&1; then
             sudo apt-get update
             sudo apt-get install -y --no-install-recommends zsh
+          fi
+      # Neovim is pinned and checked against its SHA-256 before it runs. It is
+      # extracted under $RUNNER_TEMP and is not copied into a PATH directory:
+      # nvim needs its runtime tree, and the tests take the binary from
+      # NVIM_BIN (set below through GITHUB_ENV).
+      - name: Install Neovim
+        env:
+          NVIM_VERSION: v0.12.6
+          NVIM_SHA256: 474430d53e6264f6d6dd18db42d6dc9df3a1b56ca9e88a325bbf860e1a811d87
+        run: |
+          set -euo pipefail
+          download_dir="$(mktemp -d)"
+          curl --proto '=https' --tlsv1.2 -fsSL --retry 3 \
+            -o "$download_dir/nvim.tar.gz" \
+            "https://github.com/neovim/neovim/releases/download/$NVIM_VERSION/nvim-linux-x86_64.tar.gz"
+          printf '%s  %s\n' "$NVIM_SHA256" "$download_dir/nvim.tar.gz" | sha256sum -c -
+          install_dir="$RUNNER_TEMP/nvim"
+          rm -rf -- "$install_dir"
+          mkdir -p "$install_dir"
+          tar -xzf "$download_dir/nvim.tar.gz" -C "$install_dir" --strip-components=1
+          rm -rf -- "$download_dir"
+          echo "NVIM_BIN=$install_dir/bin/nvim" >> "$GITHUB_ENV"
+          "$install_dir/bin/nvim" --version
+      - name: Install tmux if missing
+        run: |
+          if ! command -v tmux >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends tmux
           fi
       - name: Run bats tests
         run: tests/bash/helpers/bats-core/bin/bats tests/bash/
