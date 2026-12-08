@@ -67,8 +67,8 @@ the recommended option that the user approved.
    this record.
 
 4. **#768 is closed** once the pin-move roadmap exists. The roadmap is #781,
-   created on 2026-12-08. #768 was closed as not planned on 2026-12-08, with a
-   link to #781.
+   created on 2026-12-07 (UTC). #768 was closed as not planned on 2026-12-07
+   (UTC), with a link to #781.
 
 ## Questions for the pin-move issue, answered
 
