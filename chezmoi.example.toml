@@ -172,6 +172,14 @@
 # [data.pueue.macos]
 # autostart = "launchagent"  # "launchagent" or "disabled"; default: "launchagent"
 
+# WSL2 memory cap and swap size, written to the Windows-side .wslconfig.
+# A key that is not set writes no line, so WSL applies its own default.
+# [data.wsl]
+# A positive whole number with MB or GB, for example "8GB" or "512MB".
+# memory = "8GB"  # default: no memory line is written
+# A size as above, or "0" for no swap file.
+# swap = "4GB"  # default: no swap line is written
+
 # Local development CA through mkcert (Windows only).
 # [data.mkcert]
 # true runs mkcert -install on Windows during chezmoi apply. false skips it.

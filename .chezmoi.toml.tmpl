@@ -279,6 +279,50 @@ autostart = {{ $pueueLinuxAutostart | quote }}
 [data.pueue.macos]
 autostart = {{ $pueueMacosAutostart | quote }}
 {{- end }}
+{{- /* data.wsl.memory and data.wsl.swap: validated exactly as in
+     home/dot_wslconfig.tmpl (keep the two in sync). A key that is present is
+     re-emitted as a quoted TOML string, so the quotes keep "0" a string and
+     `chezmoi init` keeps the value. A key that is absent is omitted, and any
+     other key under data.wsl is dropped. An invalid value fails the render and
+     names its key. */ -}}
+{{- $wsl := dig "wsl" dict . }}
+{{- if not (kindIs "map" $wsl) }}
+{{-   fail (printf "data.wsl must be a table that can hold memory and swap; got %#v" $wsl) }}
+{{- end }}
+{{- $wslMemory := "" }}
+{{- if hasKey $wsl "memory" }}
+{{-   $wslMemoryValue := get $wsl "memory" }}
+{{-   $wslMemoryOk := false }}
+{{-   if kindIs "string" $wslMemoryValue }}
+{{-     $wslMemoryOk = regexMatch "^[1-9][0-9]*(MB|GB)$" $wslMemoryValue }}
+{{-   end }}
+{{-   if not $wslMemoryOk }}
+{{-     fail (printf "data.wsl.memory must be a string such as \"8GB\" or \"512MB\"; got %#v" $wslMemoryValue) }}
+{{-   end }}
+{{-   $wslMemory = $wslMemoryValue }}
+{{- end }}
+{{- $wslSwap := "" }}
+{{- if hasKey $wsl "swap" }}
+{{-   $wslSwapValue := get $wsl "swap" }}
+{{-   $wslSwapOk := false }}
+{{-   if kindIs "string" $wslSwapValue }}
+{{-     $wslSwapOk = or (eq $wslSwapValue "0") (regexMatch "^[1-9][0-9]*(MB|GB)$" $wslSwapValue) }}
+{{-   end }}
+{{-   if not $wslSwapOk }}
+{{-     fail (printf "data.wsl.swap must be \"0\" or a string such as \"4GB\" or \"512MB\"; got %#v" $wslSwapValue) }}
+{{-   end }}
+{{-   $wslSwap = $wslSwapValue }}
+{{- end }}
+{{- if or $wslMemory $wslSwap }}
+
+[data.wsl]
+{{- with $wslMemory }}
+memory = {{ . | quote }}
+{{- end }}
+{{- with $wslSwap }}
+swap = {{ . | quote }}
+{{- end }}
+{{- end }}
 {{- $mkcertInstall := dig "mkcert" "install" false . }}
 {{- $mkcertInstallTimeout := dig "mkcert" "installTimeoutSeconds" 180 . }}
 {{- $mkcertInstallTimeoutIsDefault := and (or (kindIs "int64" $mkcertInstallTimeout) (kindIs "int" $mkcertInstallTimeout) (kindIs "float64" $mkcertInstallTimeout)) (eq (printf "%v" $mkcertInstallTimeout) "180") }}
@@ -363,6 +407,12 @@ attachment = {{ dig "attachment" "" $entry | quote }}
 # ~/.config/dotfiles/pueue-parallelism for scripts/with-pueue.sh to read.
 # [data.pueue.linux] and [data.pueue.macos] hold the pueued autostart
 # settings (defaults systemd-user and launchagent); they render only here.
+#
+# WSL2 memory cap and swap size ([data.wsl]):
+# docs/chezmoi-toml-reference.md#wsl2-memory-cap-datawslmemory and
+# docs/chezmoi-toml-reference.md#wsl2-swap-size-datawslswap. They set the
+# memory and swap lines of the Windows-side .wslconfig. A key that is not set
+# writes no line, so WSL applies its own default for it.
 #
 # mkcert local CA ([data.mkcert]):
 # docs/chezmoi-toml-reference.md#mkcert-local-ca-datamkcertinstall and

@@ -62,6 +62,8 @@ words:
   - dataenvdeploylabel
   - datamkcertinstall
   - datapueueparallelism
+  - datawslmemory
+  - datawslswap
   - datazellij
   - datazellijweb
   - dbrgn
@@ -166,6 +168,7 @@ words:
   - vrchat
   - waivable
   - warnf
+  - wslconfig
   - wekyb
   - wgetrc
   - WORKFPR
