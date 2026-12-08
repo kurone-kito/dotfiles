@@ -80,4 +80,5 @@ the table below so this index still covers the full `docs/` bundle.
 | reference | [IDD Policy Configuration](idd-policy.md) | Records this repository's confirmed IDD policy decisions alongside their machine-readable mirror in .github/idd/config.json. |
 | reference | [IDD User-Global Install Inventory](idd-user-global-inventory.md) | Records the paths the idd-skill v0.18.0 user-global installer writes (tag object 2842fd970d5b30c3a2d33153d8009870af575cb2, commit b2752028e7ca3c1397138b58556cfc5883364164), captured from one isolated installer run, as the reference for the v0.18.0 payload vendoring and re-import tracks. |
 | guide | [Re-importing the user-global IDD payload](idd-user-global-reimport.md) | Records how a re-import keeps this repository's chezmoi copy of the IDD user-global payload in step with a pinned idd-skill commit, and which local seams it must not overwrite. |
+| reference | [IDD advisory-gate runbook](idd-advisory-gate-runbook.md) | Explains how to read a startup_failure of the idd-advisory-convergence gate, which checks to record, and what not to change while the gate is down. |
 <!-- dprint-ignore-end -->
