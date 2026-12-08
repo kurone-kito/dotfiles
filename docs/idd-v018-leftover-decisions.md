@@ -1,7 +1,7 @@
 ---
 type: guide
 title: v0.18.0 leftover decisions and the receipt deviation
-description: Records the 2026-12-04 decisions on the idd-skill v0.18.0 leftovers (receipt.json not committed, v0.19.0 not adopted now, #738 and #740 open, #768 closed with the pin-move issue) and the approved deviation from upstream's receipt step.
+description: Records the 2026-12-04 decisions on the idd-skill v0.18.0 leftovers (receipt.json not committed, v0.19.0 not adopted now, #738 and #740 open, #768 closed with the pin-move issue) and the approved deviation from upstream's receipt step, which the 2026-12-07 owner route supersedes.
 ---
 
 # v0.18.0 leftover decisions and the receipt deviation
@@ -12,7 +12,8 @@ the recommended option that the user approved.
 
 ## Decisions
 
-1. **`receipt.json` is not committed to this repository.** Step 3 of the
+1. **`receipt.json` is not committed to this repository.** *Superseded on
+   2026-12-07 by the owner route, described below.* Step 3 of the
    "Receipt ownership on chezmoi-managed homes" section of idd-skill
    `docs/user-global-install.md` on `main` (line 171) asks that chezmoi manage
    the receipt "for that machine only". The wording is from commit [`54fb1484`][commit-54fb1484]
@@ -31,6 +32,16 @@ the recommended option that the user approved.
    is public, and the receipt holds absolute paths under the user's home
    directory.
 
+   **Superseded on 2026-12-07.** The owner chose a different route. The
+   installer owns `receipt.json` and the data root on each machine, and chezmoi
+   manages neither. There is no receipt template, and a `run_onchange` script
+   runs the installer. Upstream [#5486][issue-5486] recorded option 1 of
+   [#5469][issue-5469] (merged 2026-12-03). The owner route departs from
+   upstream's v0.20.0 consumer step 3, which has chezmoi manage the receipt on
+   each machine. This record states that departure, so that a later reader does
+   not take the owner route for upstream's. The route is planned in roadmap #781
+   and its children #782 to #787.
+
 2. **v0.19.0 is not adopted now.** This follows the plan of idd-skill roadmap
    [#5494][issue-5494], which plans a separate dotfiles issue for the pin move
    once the v0.20.0 tag (idd-skill [#5500][issue-5500]) exists. Two facts are
@@ -40,21 +51,36 @@ the recommended option that the user approved.
    `instructionsSource` opt-in, which #5494 names as PR [#5482][pull-5482]
    (merge [`38dd8972`][commit-38dd8972]).
 
-3. **#738 and #740 stay open** until #740's Ready signal holds.
+3. **#738 and #740 stay open** until #740's Ready signal holds. The Ready
+   signal, as #740 reads on 2026-12-08, has two conditions:
 
-4. **#768 is closed** when the pin-move issue is created.
+   > 1. An idd-skill release contains kurone-kito/idd-skill#5434, and this
+   >    repository's pin moves to that release. (...)
+   > 2. `docs/idd-local-policy-overlay.md` documents the F4 procedure of that
+   >    release.
 
-## Open questions for the pin-move issue
+   Condition 1 is met on v0.20.0, because that release contains
+   kurone-kito/idd-skill#5434 (commit [`248246666`][commit-248246666]).
+   Condition 2 is documented by child C5 (#786), which has not merged yet.
+   Decision 3 stays until #740 closes. #740 is not closed by this record.
 
-These are questions, not decisions. The pin-move issue answers them.
+4. **#768 is closed** once the pin-move roadmap exists. The roadmap is #781,
+   created on 2026-12-08. #768 was closed as not planned on 2026-12-08, with a
+   link to #781.
 
-- Whether chezmoi can manage a machine-local receipt without committing it.
-- The conflict between the upstream installer step, which runs on each machine,
-  and the reimport procedure's statement in `docs/idd-user-global-reimport.md`
-  about running the installer against the live home. That document is not
-  edited here, because #740's Out of scope list forbids editing it before its
-  verified condition holds. Its statements about `receipt.json` are a follow-up
-  for the pin-move issue.
+## Questions for the pin-move issue, answered
+
+These questions were open on 2026-12-04. The pin-move roadmap (#781) answers
+them as follows.
+
+| Question | Answer |
+| --- | --- |
+| Whether chezmoi can manage a machine-local receipt without committing it | No. Under the owner route chezmoi manages neither the receipt nor the data root. The roadmap's Background and child C3 (#784) describe the mechanism. |
+| The conflict between the upstream installer step and the reimport procedure's statement about the live home | The reimport document is held by #740's verified condition, and a follow-up updates it after #740 closes. The roadmap's Out of scope lists it. |
+
+The reimport document, `docs/idd-user-global-reimport.md`, is not edited by
+this record. #740's Out of scope list forbids editing it before its verified
+condition holds.
 
 [commit-54fb1484]: https://github.com/kurone-kito/idd-skill/commit/54fb1484718155d7fdad56985f40c368007bbfe3
 [commit-7826dde0]: https://github.com/kurone-kito/idd-skill/commit/7826dde05f4f8518743e44686e4a59bc51bd52f4
@@ -64,6 +90,7 @@ These are questions, not decisions. The pin-move issue answers them.
 [issue-5434]: https://github.com/kurone-kito/idd-skill/issues/5434
 [issue-5469]: https://github.com/kurone-kito/idd-skill/issues/5469
 [issue-5494]: https://github.com/kurone-kito/idd-skill/issues/5494
+[issue-5486]: https://github.com/kurone-kito/idd-skill/issues/5486
 [issue-5500]: https://github.com/kurone-kito/idd-skill/issues/5500
 [pull-5436]: https://github.com/kurone-kito/idd-skill/pull/5436
 [pull-5482]: https://github.com/kurone-kito/idd-skill/pull/5482
