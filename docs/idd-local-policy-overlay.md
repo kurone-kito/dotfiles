@@ -338,8 +338,8 @@ The pinned v0.18.0 `.github/instructions/idd-merge.instructions.md`, section
 > The helper never passes `--force`, and the F4 session never runs `git
 > worktree remove --force`.
 
-The F4-specific texts (the second and fourth quotes and `idd-merge` step 5)
-say that the F4 session itself never forces worktree removal; the second quote
+The F4-specific texts (the second and fourth quotes and `idd-merge` step 5) say
+that the F4 session itself never forces worktree removal; the second quote
 describes force as a manual operator action outside F4. The generic Local
 worktree recovery text separately allows an operator retry after specified
 failures and a freshly verified unmerged fallback. These texts do not conflict
@@ -348,9 +348,14 @@ generic recovery route may be used after F4 step 5 refuses a populated
 submodule. The populated-submodule hold directs deinitialization and a helper
 rerun but does not address that separate route. Upstream
 kurone-kito/idd-skill#5426 recorded option 2 on 2026-12-01: the F4 helper moves
-the worktree-private `modules` directory itself in step 5, and no forced
-removal is used for this hold. The generic route therefore does not apply to
-the populated-submodule hold. #5426 remains open.
+the worktree-private `modules` directory itself in step 5, and no forced removal
+is used for this hold. The generic route therefore does not apply to the
+populated-submodule hold. kurone-kito/idd-skill#5426 closed on 2026-12-02. Its
+fix is kurone-kito/idd-skill pull request #5436, which closes issue #5434 and
+was merged as commit `248246666` on 2026-12-02. That commit is in tag `v0.19.0`.
+This repository's pin is v0.18.0 (`b2752028e7ca3c1397138b58556cfc5883364164`),
+which does not contain it, so the populated-submodule hold stays a hold until
+the pin moves.
 
 ### Prior observations and git-only reproduction
 
@@ -633,7 +638,9 @@ session never runs `git worktree remove --force`, and neither does an operator
 on this route. Upstream kurone-kito/idd-skill#5426 found that a forced removal
 deletes the worktree-local claim lock and the generated-tokens record, which the
 F4 run needs. Its §LWR removal route applies to stale or released claims only.
-Upstream recorded option 2 on 2026-12-01, which is not released. For a worktree
+Upstream recorded option 2 on 2026-12-01 (kurone-kito/idd-skill#5426). Its
+implementation (kurone-kito/idd-skill#5434, via pull request #5436) is in tag
+`v0.19.0`, and this repository's pin v0.18.0 does not contain it. For a worktree
 with a populated submodule, the hold stands. Make no manual move and no forced
 removal. Report the hold instead.
 
@@ -741,16 +748,30 @@ worktree layout. Criterion 7 in `docs/idd-user-global-reimport.md` stays
 
 On 2026-12-01 upstream kurone-kito/idd-skill#5426 recorded option 2: the F4
 helper moves the worktree-private `modules` directory itself in step 5, after
-the operator runs `git submodule deinit --all`. The decision is recorded, but #5426
-stays open. The implementation is kurone-kito/idd-skill#5434, which is not
-released. Populated-submodule holds stay held until that implementation is
-released and this repository's pin moves.
+the operator runs `git submodule deinit --all`. The decision is recorded, and
+kurone-kito/idd-skill#5426 closed on 2026-12-02. The implementation is
+kurone-kito/idd-skill pull request #5436, which closes issue #5434 and was
+merged as `248246666` on 2026-12-02. It is in tag `v0.19.0`. Populated-submodule
+holds stay held until this repository's pin moves to a tag that contains it. The
+pin move is decided in `docs/idd-v018-leftover-decisions.md` and tracked by
+roadmap #768.
 
 The step (g) permission is withdrawn. The F4 session never runs
 `git worktree remove --force`, and no manual move or forced removal is part of
 the F4 fallback for a populated submodule.
 
 ### Operator-removed F4 worktree route
+
+**One-off approved route, 2026-12-06 (an exception, not a procedure).** On the
+F4 for issue #771 (PR #774), the helper held at `submodule-worktree`. After the
+operator ran `git submodule deinit --all` (without `-f`) and the helper was
+rerun, `git worktree remove` still refused with 'the modules directory of the
+worktree git directory remains'. The repository owner explicitly approved each
+of the two manual steps in chat: the deinitialization, and the deletion of
+`.git/worktrees/<name>/modules`, after the primary `.git/modules` was checked to
+hold the same pinned commits. This was one approved exception for that hold. It
+is not a template, and the approval does not carry forward to any later hold.
+The rule for F4 sessions is unchanged: make no manual move, and report the hold.
 
 This route applies when an operator removed the issue worktree and its local
 branch before F4 step 5 ran, so the helper stops at `proof-worktree-missing`.
