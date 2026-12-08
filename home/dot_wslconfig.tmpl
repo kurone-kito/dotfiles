@@ -1,0 +1,61 @@
+{{- /* .wslconfig: the Windows-side WSL configuration, rendered with
+     data.wsl.memory and data.wsl.swap (see docs/chezmoi-toml-reference.md).
+
+     An omitted key writes no line, so WSL applies its own default for that key.
+     A key counts as set when it is present, whatever its value. A set key must
+     be a TOML string: memory is a positive whole number with no leading zero,
+     followed by MB or GB ("8GB", "512MB"); swap takes the same strings and also
+     "0", which means no swap file. Anything else fails the render and names the
+     key, including every integer, because Microsoft reads a unit-less size as
+     bytes. data.wsl must be a table. Other keys under data.wsl are not rendered.
+
+     .chezmoi.toml.tmpl runs the same validation and re-emits the two keys, so
+     keep the two in sync; tests/bash/wslconfig-tmpl.bats runs one case table
+     against both. */ -}}
+{{- $wsl := dig "wsl" dict . -}}
+{{- if not (kindIs "map" $wsl) -}}
+{{-   fail (printf "data.wsl must be a table that can hold memory and swap; got %#v" $wsl) -}}
+{{- end -}}
+{{- $memory := "" -}}
+{{- if hasKey $wsl "memory" -}}
+{{-   $value := get $wsl "memory" -}}
+{{-   $ok := false -}}
+{{-   if kindIs "string" $value -}}
+{{-     $ok = regexMatch "^[1-9][0-9]*(MB|GB)$" $value -}}
+{{-   end -}}
+{{-   if not $ok -}}
+{{-     fail (printf "data.wsl.memory must be a string such as \"8GB\" or \"512MB\"; got %#v" $value) -}}
+{{-   end -}}
+{{-   $memory = $value -}}
+{{- end -}}
+{{- $swap := "" -}}
+{{- if hasKey $wsl "swap" -}}
+{{-   $value := get $wsl "swap" -}}
+{{-   $ok := false -}}
+{{-   if kindIs "string" $value -}}
+{{-     $ok = or (eq $value "0") (regexMatch "^[1-9][0-9]*(MB|GB)$" $value) -}}
+{{-   end -}}
+{{-   if not $ok -}}
+{{-     fail (printf "data.wsl.swap must be \"0\" or a string such as \"4GB\" or \"512MB\"; got %#v" $value) -}}
+{{-   end -}}
+{{-   $swap = $value -}}
+{{- end -}}
+[experimental]
+autoMemoryReclaim=gradual
+sparseVhd=true
+
+[general]
+instanceIdleTimeout=-1
+
+[wsl2]
+autoProxy=true
+dnsTunneling=true
+{{- with $memory }}
+memory={{ . }}
+{{- end }}
+networkingMode=mirrored
+{{- with $swap }}
+swap={{ . }}
+{{- end }}
+virtiofs=true
+vmIdleTimeout=-1

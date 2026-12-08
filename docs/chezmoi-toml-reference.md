@@ -6,6 +6,8 @@ description: Documents every chezmoi.toml configuration path, with each field's 
 
 # chezmoi.toml Configuration Reference
 
+<!-- cspell:words wslconfig -->
+
 This page is the complete field-by-field reference for
 `~/.config/chezmoi/chezmoi.toml`, the file `.chezmoi.toml.tmpl` renders
 from prompts plus any `[data.*]` overrides you add by hand. It documents
@@ -254,6 +256,49 @@ read; the default pueue group and `pueue.yml` are left unchanged.
 
 See [Queueing heavy validation with pueue](pueue-validation-queue.md).
 
+## WSL2 memory cap (`data.wsl.memory`)
+
+| Field    | Type   | Required | Default | Purpose                                                                                                   |
+| -------- | ------ | -------- | ------- | --------------------------------------------------------------------------------------------------------- |
+| `memory` | string | no       | no line | The `memory` line of `[wsl2]` in the Windows-side `.wslconfig`, for example `"8GB"` or `"512MB"`.         |
+
+A value is a positive whole number with no leading zero, followed by `MB`
+or `GB`. Any other value fails the render and names `data.wsl.memory`,
+including every integer, because Microsoft reads a size with no unit as
+bytes. When the key is not set, no line is written, so WSL applies its own
+default. `home/dot_wslconfig.tmpl` renders the line, and chezmoi writes the
+result to the Windows-side `.wslconfig` when it runs on Windows. On WSL it
+also writes the WSL home copy, which WSL ignores. Set the value in the
+Windows-side chezmoi configuration, because `.wslconfig` is read on Windows;
+a value set only in the WSL-side configuration has no effect.
+
+The value takes effect after the WSL 2 VM stops and starts again. Microsoft
+says a shutdown may be needed, and `wsl --shutdown` is one way to stop the
+VM. It ends running WSL sessions and in-memory jobs. Before the first apply
+on a machine, read its effective `.wslconfig`. A `memory` line that was
+hand-edited is lost when apply replaces the file, so set `data.wsl.memory`
+first wherever a value is needed. Keys under `data.wsl` other than `memory`
+and `swap` are dropped by `chezmoi init`.
+
+## WSL2 swap size (`data.wsl.swap`)
+
+| Field  | Type   | Required | Default | Purpose                                                                                                          |
+| ------ | ------ | -------- | ------- | ---------------------------------------------------------------------------------------------------------------- |
+| `swap` | string | no       | no line | The `swap` line of `[wsl2]` in the Windows-side `.wslconfig`: `"0"` for no swap file, or a size such as `"4GB"`. |
+
+A value is `"0"`, or a positive whole number with no leading zero followed
+by `MB` or `GB`. The string `"0"` is the only form of zero accepted, so
+`"0GB"` and `"0MB"` fail the render and name `data.wsl.swap`. Integers fail
+too, including `0`. When the key is not set, no line is written, so WSL
+applies its own default, which Microsoft documents as 25 percent of host
+memory.
+
+The same Windows-side and WSL-home rules as `data.wsl.memory` apply. The
+value takes effect after the WSL 2 VM stops and starts again, and
+`wsl --shutdown` is one way to stop it. Read the effective `.wslconfig`
+before the first apply, because a hand-edited `swap` line is lost when apply
+replaces the file.
+
 ## mkcert local CA (`data.mkcert.install`)
 
 | Field                   | Type    | Required | Default | Purpose                                                                                                                                                                                                                |
@@ -417,6 +462,10 @@ age = "2d"
 
 [data.pueue]
 parallelism = 3
+
+[data.wsl]
+memory = "8GB"
+swap = "4GB"
 
 [data.mkcert]
 install = true

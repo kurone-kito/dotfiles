@@ -80,7 +80,7 @@ Three ways to reach the machine matter, and they fail independently:
 | Local console | A keyboard and screen, or a remote console, at the host | Not available remotely |
 
 Host SSH and guest SSH are different services. With mirrored networking,
-which this repository's `home/dot_wslconfig` selects, the host and the guest
+which this repository's `home/dot_wslconfig.tmpl` selects, the host and the guest
 can share addresses, so never assume the same address and port reach the
 same service. Write the two ports as separate placeholders,
 `<host-ssh-port>` and `<guest-ssh-port>`, and confirm which service answers
@@ -1421,15 +1421,20 @@ claim belongs to another session or is not provably yours.
 
 ## Settings this runbook leaves alone
 
-This repository's `home/dot_wslconfig` sets `autoMemoryReclaim=gradual`,
+This repository's `home/dot_wslconfig.tmpl` sets `autoMemoryReclaim=gradual`,
 `sparseVhd=true`, mirrored networking, and `-1` for `vmIdleTimeout` and
-`instanceIdleTimeout`. It has no `memory` or `swap` key. The operator's
-effective memory cap is whatever the machine's own effective file sets, not
-this repository. For the operator this runbook was written for, that cap is
-20 GB. Identify yours while everything is healthy, record it in the
-checkpoint's `effective-memory-cap` line, and keep it, the reclaim setting,
-and the sparse-VHD setting unchanged. Do not raise the cap, and do not run a broad
-chezmoi apply or overwrite the effective file as part of recovery.
+`instanceIdleTimeout`. It writes its `memory` and `swap` keys only when
+`data.wsl.memory` and `data.wsl.swap` are set in the chezmoi configuration,
+and it writes neither key when they are unset. The operator's effective
+memory cap is whatever the machine's own effective file sets. A machine that
+sets `data.wsl.memory` takes its cap from that value, and a machine that does
+not set it keeps the cap in its own file. The swap size follows the same
+rule with `data.wsl.swap`. For the operator this runbook was written for,
+that cap is 20 GB. Identify yours while everything is healthy, record it in
+the checkpoint's `effective-memory-cap` line, and keep it, the reclaim
+setting, and the sparse-VHD setting unchanged. Do not raise the cap, and do
+not run a broad chezmoi apply or overwrite the effective file as part of
+recovery.
 
 Configured swap and observed swap can differ. Configured swap is whatever
 the effective `.wslconfig` says, and Microsoft documents `0` as no swap file
