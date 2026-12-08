@@ -59,10 +59,12 @@ the recommended option that the user approved.
    > 2. `docs/idd-local-policy-overlay.md` documents the F4 procedure of that
    >    release.
 
-   Condition 1 is met on v0.20.0, because that release contains
-   kurone-kito/idd-skill#5434 (commit [`248246666`][commit-248246666]).
-   Condition 2 is documented by child C5 (#786), which has not merged yet.
-   Decision 3 stays until #740 closes. #740 is not closed by this record.
+   Condition 1 has two halves. The release half is met: v0.20.0 contains
+   kurone-kito/idd-skill#5434 (commit [`248246666`][commit-248246666]). The
+   pin half is pending: this repository's pin does not move to v0.20.0 until
+   child C2 (#783) merges. Condition 2 is documented by child C5 (#786), which
+   has not merged yet. Decision 3 stays until #740 closes. #740 is not closed by
+   this record.
 
 4. **#768 is closed** once the pin-move roadmap exists. The roadmap is #781,
    created on 2026-12-08. #768 was closed as not planned on 2026-12-08, with a
