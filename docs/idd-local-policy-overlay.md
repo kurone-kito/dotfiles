@@ -25,6 +25,8 @@ kept under `.github/instructions/` and `.claude/skills/` were removed by issue
 `home/dot_local/share/idd-skill/0.17.0/`, and the active routing comes from
 the `idd-activation` result.
 
+[IDD advisory-gate runbook](idd-advisory-gate-runbook.md)
+
 ## Pinned comparison and inventory
 
 The inventory below is historical. Its "Local file" paths were removed by

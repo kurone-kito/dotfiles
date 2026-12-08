@@ -46,6 +46,7 @@ adding a page of your own.
 | workflow | [IDD workflow guide](idd-workflow.md) | Routes each agent to its entry file and the phase file matching its current state. |
 | design | [IDD — Design Rationale and Maintainer Notes](idd-design-rationale.md) | Collects maintainer-facing rationale for why IDD phase rules exist as they do, organized by phase file. |
 | design | [IDD Helper Script Evaluation](idd-helper-scripts.md) | Records the current adoption decision and trade-offs for IDD's optional helper scripts so future reviews do not re-evaluate them from scratch. |
+| reference | [IDD advisory-gate runbook](idd-advisory-gate-runbook.md) | Explains how to read a startup_failure of the idd-advisory-convergence gate, which checks to record, and what not to change while the gate is down. |
 <!-- dprint-ignore-end -->
 
 <!-- /audit:generated -->
