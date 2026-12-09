@@ -17,7 +17,7 @@
     },
     {
       "path": ".local/share/idd-skill/current",
-      "reason": "selected-payload pointer; checked as home/dot_local/share/idd-skill/symlink_current"
+      "reason": "installer-provided link to the selected payload; the installer creates it, and the source does not vendor it"
     },
     {
       "path": ".claude/CLAUDE.md",

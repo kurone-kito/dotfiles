@@ -23,9 +23,9 @@ setup() {
 
   REPO_ROOT="$BATS_TEST_DIRNAME/../.."
   FIXTURE="$REPO_ROOT/tests/bash/fixtures/advisory-wait-required.txt"
-  FULL_FILE="$REPO_ROOT/home/dot_local/share/idd-skill/0.18.0/dot_github/instructions/idd-advisory-wait.instructions.md"
+  FULL_FILE="$REPO_ROOT/tests/bash/fixtures/advisory-wait/idd-advisory-wait.instructions.md"
   FULL_LEAD='Required helper fields:'
-  LITE_FILE="$REPO_ROOT/home/dot_local/share/idd-skill/0.18.0/dot_github/instructions/lite/idd-advisory-wait-lite.instructions.md"
+  LITE_FILE="$REPO_ROOT/tests/bash/fixtures/advisory-wait/idd-advisory-wait-lite.instructions.md"
   LITE_LEAD='Required fields (stop and ask if any are missing):'
 }
 
@@ -272,4 +272,20 @@ PY
   run check_required_paragraph "$empty" "$FULL_FILE" "$FULL_LEAD"
   assert_failure
   assert_output --partial 'no required names'
+}
+
+# The two instruction copies are fixtures, byte-identical to the v0.18.0 files
+# they were taken from. A change to either copy fails this case.
+@test "the advisory-wait instruction fixtures match their recorded v0.18.0 digests" {
+  run python3 -I -c '
+import hashlib, sys
+pairs = ((sys.argv[1], sys.argv[3]), (sys.argv[2], sys.argv[4]))
+for path, want in pairs:
+  got = hashlib.sha256(open(path, "rb").read()).hexdigest()
+  if got != want:
+    sys.exit("%s: digest %s, expected %s" % (path, got, want))
+' "$FULL_FILE" "$LITE_FILE" \
+    f521275d04dd37b2573331b1e3126c2f3c467b2870582ef943f4320ab2aac04c \
+    ca1472cbcd33f35b599af8879079414e7238ad4b4c7d318ed5d06771b188694d
+  assert_success
 }
