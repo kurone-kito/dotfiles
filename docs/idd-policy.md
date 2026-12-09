@@ -1361,7 +1361,7 @@ local hunk remained in Track B's `.github/instructions/idd-claim.instructions.md
 (PR #456), at lines 287-293 of the local copy in master commit `8681c44`.
 The forced-handoff adopt-verbatim path skipped posting `claimed-by` there.
 Issue #680 removed that local copy. Its vendored counterpart is
-[`idd-claim.instructions.md`](../home/dot_local/share/idd-skill/0.17.0/dot_github/instructions/idd-claim.instructions.md),
+[`idd-claim.instructions.md`](https://github.com/kurone-kito/idd-skill/blob/77befdd4030757464bed7f31c7dfe6d0a404a18b/idd-template/.github/instructions/idd-claim.instructions.md),
 where the line numbers above do not apply; compare against `8681c44` for the
 archived text. That delta is outside the 17 registered slugs. This track
 records it here and does **not** add a register row or point-of-use marker

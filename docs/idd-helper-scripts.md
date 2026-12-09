@@ -3691,7 +3691,7 @@ still fails closed:
   discovery candidate, remove it from Candidates and continue the Decision
   Flow loop; an explicit-target caller follows A0-T's report-and-stop route.
   See the [A4.5 high-confidence coordination-close
-  path](../home/dot_local/share/idd-skill/0.17.0/dot_github/instructions/idd-suitability.instructions.md#mutation-policy-and-coordination-rule)
+  path](https://github.com/kurone-kito/idd-skill/blob/77befdd4030757464bed7f31c7dfe6d0a404a18b/idd-template/.github/instructions/idd-suitability.instructions.md#mutation-policy-and-coordination-rule)
   for the evidence boundary and the helper-capable execution path.
 
 ### Claim approval evidence
@@ -7229,7 +7229,7 @@ replace the written decision tables.
 [provider-outage-park-schema]: https://kurone-kito.github.io/idd-skill/schemas/provider-outage-park.schema.json
 [resolve-review-thread-schema]: https://kurone-kito.github.io/idd-skill/schemas/resolve-review-thread.schema.json
 
-[idd-discover-instructions]: ../home/dot_local/share/idd-skill/0.17.0/dot_github/instructions/idd-discover.instructions.md
-[idd-roadmap-audit-instructions]: ../home/dot_local/share/idd-skill/0.17.0/dot_github/instructions/idd-roadmap-audit.instructions.md
-[idd-claim-instructions-worktree-local-lock-file-same-machine-collision]: ../home/dot_local/share/idd-skill/0.17.0/dot_github/instructions/idd-claim.instructions.md#worktree-local-lock-file-same-machine-collision
-[idd-advisory-wait-instructions]: ../home/dot_local/share/idd-skill/0.17.0/dot_github/instructions/idd-advisory-wait.instructions.md
+[idd-discover-instructions]: https://github.com/kurone-kito/idd-skill/blob/77befdd4030757464bed7f31c7dfe6d0a404a18b/idd-template/.github/instructions/idd-discover.instructions.md
+[idd-roadmap-audit-instructions]: https://github.com/kurone-kito/idd-skill/blob/77befdd4030757464bed7f31c7dfe6d0a404a18b/idd-template/.github/instructions/idd-roadmap-audit.instructions.md
+[idd-claim-instructions-worktree-local-lock-file-same-machine-collision]: https://github.com/kurone-kito/idd-skill/blob/77befdd4030757464bed7f31c7dfe6d0a404a18b/idd-template/.github/instructions/idd-claim.instructions.md#worktree-local-lock-file-same-machine-collision
+[idd-advisory-wait-instructions]: https://github.com/kurone-kito/idd-skill/blob/77befdd4030757464bed7f31c7dfe6d0a404a18b/idd-template/.github/instructions/idd-advisory-wait.instructions.md

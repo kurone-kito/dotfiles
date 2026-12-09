@@ -152,11 +152,11 @@ status digest contract, cleanup policy, and helper notes.
 - [Review policy profiles](idd-review-policy-profiles.md) before
   changing PR review behavior.
 
-[idd-discover-instructions]: ../home/dot_local/share/idd-skill/0.17.0/dot_github/instructions/idd-discover.instructions.md
-[idd-review-triage-instructions]: ../home/dot_local/share/idd-skill/0.17.0/dot_github/instructions/idd-review-triage.instructions.md
-[idd-merge-instructions]: ../home/dot_local/share/idd-skill/0.17.0/dot_github/instructions/idd-merge.instructions.md
-[idd-claim-instructions]: ../home/dot_local/share/idd-skill/0.17.0/dot_github/instructions/idd-claim.instructions.md
-[idd-overview-core-instructions]: ../home/dot_local/share/idd-skill/0.17.0/dot_github/instructions/idd-overview-core.instructions.md
-[idd-review-snapshot-instructions]: ../home/dot_local/share/idd-skill/0.17.0/dot_github/instructions/idd-review-snapshot.instructions.md
-[idd-advisory-wait-instructions]: ../home/dot_local/share/idd-skill/0.17.0/dot_github/instructions/idd-advisory-wait.instructions.md
-[idd-pre-merge-instructions]: ../home/dot_local/share/idd-skill/0.17.0/dot_github/instructions/idd-pre-merge.instructions.md
+[idd-discover-instructions]: https://github.com/kurone-kito/idd-skill/blob/77befdd4030757464bed7f31c7dfe6d0a404a18b/idd-template/.github/instructions/idd-discover.instructions.md
+[idd-review-triage-instructions]: https://github.com/kurone-kito/idd-skill/blob/77befdd4030757464bed7f31c7dfe6d0a404a18b/idd-template/.github/instructions/idd-review-triage.instructions.md
+[idd-merge-instructions]: https://github.com/kurone-kito/idd-skill/blob/77befdd4030757464bed7f31c7dfe6d0a404a18b/idd-template/.github/instructions/idd-merge.instructions.md
+[idd-claim-instructions]: https://github.com/kurone-kito/idd-skill/blob/77befdd4030757464bed7f31c7dfe6d0a404a18b/idd-template/.github/instructions/idd-claim.instructions.md
+[idd-overview-core-instructions]: https://github.com/kurone-kito/idd-skill/blob/77befdd4030757464bed7f31c7dfe6d0a404a18b/idd-template/.github/instructions/idd-overview-core.instructions.md
+[idd-review-snapshot-instructions]: https://github.com/kurone-kito/idd-skill/blob/77befdd4030757464bed7f31c7dfe6d0a404a18b/idd-template/.github/instructions/idd-review-snapshot.instructions.md
+[idd-advisory-wait-instructions]: https://github.com/kurone-kito/idd-skill/blob/77befdd4030757464bed7f31c7dfe6d0a404a18b/idd-template/.github/instructions/idd-advisory-wait.instructions.md
+[idd-pre-merge-instructions]: https://github.com/kurone-kito/idd-skill/blob/77befdd4030757464bed7f31c7dfe6d0a404a18b/idd-template/.github/instructions/idd-pre-merge.instructions.md
