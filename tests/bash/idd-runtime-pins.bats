@@ -25,25 +25,22 @@ setup() {
   # A release that the inventory never names, used to make a split source.
   OTHER_RELEASE='0.0.1'
   OTHER_COMMIT='0123456789abcdef0123456789abcdef01234567'
-  PAYLOAD="home/dot_local/share/idd-skill/$RELEASE"
 
-  mkdir -p "$SRC/.github/idd" "$SRC/$PAYLOAD" "$SRC/home/dot_local/bin" \
+  mkdir -p "$SRC/.github/idd" "$SRC/home/.chezmoitemplates" "$SRC/home/dot_local/bin" \
     "$SRC/home/dot_claude" "$SRC/home/dot_codex" "$SRC/home/dot_config/opencode" \
+    "$SRC/home/dot_copilot" "$SRC/home/dot_gemini" "$SRC/home/dot_grok" \
     "$SRC/home/dot_agents"
   cp "$REPO_ROOT/.github/idd/config.json" "$INVENTORY" "$SRC/.github/idd/"
-  cp -R "$REPO_ROOT/$PAYLOAD/." "$SRC/$PAYLOAD/"
-  cp "$REPO_ROOT/home/dot_local/share/idd-skill/symlink_current" "$SRC/home/dot_local/share/idd-skill/"
+  cp "$REPO_ROOT/home/.chezmoitemplates/idd-user-global-entry" "$SRC/home/.chezmoitemplates/"
   cp "$REPO_ROOT/home/dot_local/bin/"executable_idd-* "$SRC/home/dot_local/bin/"
   cp -R "$REPO_ROOT/home/dot_claude/skills" "$SRC/home/dot_claude/"
   cp -R "$REPO_ROOT/home/dot_agents/skills" "$SRC/home/dot_agents/"
   cp "$REPO_ROOT/home/dot_claude/CLAUDE.md.tmpl" "$SRC/home/dot_claude/"
   cp "$REPO_ROOT/home/dot_codex/AGENTS.md.tmpl" "$SRC/home/dot_codex/"
   cp "$REPO_ROOT/home/dot_config/opencode/AGENTS.md.tmpl" "$SRC/home/dot_config/opencode/"
-  mkdir -p "$SRC/home/dot_copilot" "$SRC/home/dot_gemini" "$SRC/home/dot_grok"
-  cp "$REPO_ROOT/home/dot_grok/AGENTS.md.tmpl" "$SRC/home/dot_grok/"
   cp "$REPO_ROOT/home/dot_copilot/copilot-instructions.md.tmpl" "$SRC/home/dot_copilot/"
   cp "$REPO_ROOT/home/dot_gemini/GEMINI.md.tmpl" "$SRC/home/dot_gemini/"
-  cp "$REPO_ROOT/home/run_after_83-link-idd-skill-xdg-data.ps1" "$SRC/home/"
+  cp "$REPO_ROOT/home/dot_grok/AGENTS.md.tmpl" "$SRC/home/dot_grok/"
 }
 
 # Print a sorted digest listing of every regular file under a directory, so a
@@ -69,49 +66,10 @@ sed_in_place() {
   sed "$1" "$2" > "$2.tmp" && mv "$2.tmp" "$2"
 }
 
-# Rewrite the first payload file name in the copied inventory, or drop a
-# scoped entry, with python3 -I. Usage: set_inventory file-key NEW | drop-file KEY
-set_inventory() {
-  python3 -I - "$SRC/.github/idd/user-global-source.json" "$@" <<'PY'
-import json, sys
-path, mode, value = sys.argv[1], sys.argv[2], sys.argv[3]
-data = json.load(open(path, encoding='utf-8'))
-files = data['scopes'][0]['files']
-if mode == 'file-key':
-  files[value] = files.pop('.cspell.config.yml')
-elif mode == 'drop-file':
-  del files[value]
-json.dump(data, open(path, 'w', encoding='utf-8'), indent=2)
-PY
-}
-
 @test "the current checkout is consistent" {
   run python3 -I "$CHECKER" --source-root "$REPO_ROOT"
   assert_success
   assert_output --partial "idd-runtime-pins: consistent (release $RELEASE, commit $COMMIT"
-}
-
-@test "a retained older release beside the selected one is accepted" {
-  mkdir -p "$SRC/home/dot_local/share/idd-skill/0.0.9/user-global"
-  printf 'retained release\n' > "$SRC/home/dot_local/share/idd-skill/0.0.9/user-global/entry.md"
-  run python3 -I "$CHECKER" --source-root "$SRC"
-  assert_success
-  assert_output --partial 'consistent'
-}
-
-@test "a selected payload pointer naming another release is rejected" {
-  printf '%s\n' "$OTHER_RELEASE" > "$SRC/home/dot_local/share/idd-skill/symlink_current"
-  run python3 -I "$CHECKER" --source-root "$SRC"
-  assert_failure 1
-  assert_output --partial 'FAIL home/dot_local/share/idd-skill/symlink_current: selected payload pointer names'
-}
-
-@test "a Windows current-pointer version naming another release is rejected" {
-  sed_in_place "s/^\$version = '$RELEASE'/\$version = '$OTHER_RELEASE'/" \
-    "$SRC/home/run_after_83-link-idd-skill-xdg-data.ps1"
-  run python3 -I "$CHECKER" --source-root "$SRC"
-  assert_failure 1
-  assert_output --partial 'FAIL home/run_after_83-link-idd-skill-xdg-data.ps1: Windows current-pointer version is'
 }
 
 @test "each wrapper variant pinned to another commit is rejected" {
@@ -188,19 +146,6 @@ PY
   assert_output --partial 'FAIL home/dot_local/bin/executable_idd-extra: unlisted wrapper'
 }
 
-@test "a payload scope that names another release is rejected even when files match" {
-  python3 -I - "$SRC/.github/idd/user-global-source.json" "$RELEASE" <<'PY'
-import json, sys
-path, release = sys.argv[1], sys.argv[2]
-data = json.load(open(path, encoding='utf-8'))
-data['scopes'][0]['sourceRoot'] = 'home/dot_local/share/idd-skill/0.0.1'
-json.dump(data, open(path, 'w', encoding='utf-8'), indent=2)
-PY
-  run python3 -I "$CHECKER" --source-root "$SRC"
-  assert_failure 1
-  assert_output --partial 'FAIL .github/idd/user-global-source.json: scope payload must name'
-}
-
 @test "an inventory that names another upstream repository is rejected" {
   python3 -I - "$SRC/.github/idd/user-global-source.json" <<'PY'
 import json, sys
@@ -227,48 +172,6 @@ PY
   assert_output --partial 'FAIL .github/idd/user-global-source.json: upstream.tag must be v'
 }
 
-@test "an inventory that omits a required scope is rejected" {
-  python3 -I - "$SRC/.github/idd/user-global-source.json" <<'PY'
-import json, sys
-path = sys.argv[1]
-data = json.load(open(path, encoding='utf-8'))
-data['scopes'] = [s for s in data['scopes'] if s['id'] != 'skills-agents']
-json.dump(data, open(path, 'w', encoding='utf-8'), indent=2)
-PY
-  run python3 -I "$CHECKER" --source-root "$SRC"
-  assert_failure 1
-  assert_output --partial 'FAIL .github/idd/user-global-source.json: inventory must carry exactly the scopes'
-}
-
-@test "a versioned harness template naming another release is rejected" {
-  sed_in_place "s#idd-skill/$RELEASE/#idd-skill/0.0.1/#" "$SRC/home/dot_gemini/GEMINI.md.tmpl"
-  run python3 -I "$CHECKER" --source-root "$SRC"
-  assert_failure 1
-  assert_output --partial 'FAIL home/dot_gemini/GEMINI.md.tmpl: harness entry names version 0.0.1'
-}
-
-@test "a versioned harness reference without a trailing slash is still checked" {
-  printf '%s\n' 'stale idd-skill/0.0.1"' >> "$SRC/home/dot_codex/AGENTS.md.tmpl"
-  run python3 -I "$CHECKER" --source-root "$SRC"
-  assert_failure 1
-  assert_output --partial 'FAIL home/dot_codex/AGENTS.md.tmpl: harness entry names version 0.0.1'
-}
-
-@test "a versioned Grok harness template naming another release is rejected" {
-  printf '%s\n' 'stale idd-skill/0.0.1/user-global/entry.md' >> "$SRC/home/dot_grok/AGENTS.md.tmpl"
-  run python3 -I "$CHECKER" --source-root "$SRC"
-  assert_failure 1
-  assert_output --partial 'FAIL home/dot_grok/AGENTS.md.tmpl: harness entry names version 0.0.1'
-}
-
-@test "a symlinked ancestor of a scope root is rejected" {
-  rm -rf "$SRC/home/dot_agents"
-  ln -s dot_claude "$SRC/home/dot_agents"
-  run python3 -I "$CHECKER" --source-root "$SRC"
-  assert_failure 1
-  assert_output --partial 'FAIL home/dot_agents/skills: scope source root is missing or not a directory'
-}
-
 @test "help exits successfully" {
   run python3 -I "$CHECKER" --help
   assert_success
@@ -289,28 +192,6 @@ PY
   run python3 -I "$CHECKER" --source-root "$SRC"
   assert_failure 1
   assert_output --partial 'FAIL home/dot_local/bin/executable_idd-activation: npx launch does not pass the exact package spec'
-}
-
-@test "two inventory paths that map to one source path are rejected" {
-  python3 -I - "$SRC/.github/idd/user-global-source.json" <<'PY'
-import json, sys
-path = sys.argv[1]
-data = json.load(open(path, encoding='utf-8'))
-files = data['scopes'][0]['files']
-files['dot_github/idd/config.json'] = files['.github/idd/config.json']
-json.dump(data, open(path, 'w', encoding='utf-8'), indent=2)
-PY
-  run python3 -I "$CHECKER" --source-root "$SRC"
-  assert_failure 1
-  assert_output --partial "FAIL $PAYLOAD/dot_github/idd/config.json: two inventory paths map to this source path"
-}
-
-@test "a symbolic link to a directory inside a scope is rejected and not descended" {
-  ln -s "$SRC/home/dot_agents/skills" "$SRC/home/dot_claude/skills/linked-dir"
-  run python3 -I "$CHECKER" --source-root "$SRC"
-  assert_failure 1
-  assert_output --partial 'FAIL home/dot_claude/skills/linked-dir: symbolic link is not allowed in a scope'
-  refute_output --partial 'home/dot_claude/skills/linked-dir/issue-authoring'
 }
 
 @test "each npx launch on a line must carry the spec, not only a later one" {
@@ -335,61 +216,11 @@ PY
   assert_output --partial 'FAIL .github/idd/config.json: iddVersion is'
 }
 
-@test "a skill edited while keeping the version string is rejected" {
-  printf '\nlocal edit\n' >> "$SRC/home/dot_claude/skills/issue-authoring/SKILL.md"
-  run python3 -I "$CHECKER" --source-root "$SRC"
-  assert_failure 1
-  assert_output --partial 'FAIL home/dot_claude/skills/issue-authoring/SKILL.md: digest differs from the inventory (scope skills-claude)'
-}
-
-@test "an unlisted file in a skill tree is rejected" {
-  printf 'extra\n' > "$SRC/home/dot_agents/skills/issue-authoring/extra.md"
-  run python3 -I "$CHECKER" --source-root "$SRC"
-  assert_failure 1
-  assert_output --partial 'FAIL home/dot_agents/skills/issue-authoring/extra.md: unlisted scoped file'
-}
-
-@test "a payload file missing from the source is diagnosed" {
-  rm "$SRC/$PAYLOAD/dot_github/idd/config.json"
-  run python3 -I "$CHECKER" --source-root "$SRC"
-  assert_failure 1
-  assert_output --partial "FAIL $PAYLOAD/dot_github/idd/config.json: listed in the inventory but missing"
-}
-
-@test "an inventory that omits a source file is diagnosed as an unlisted file" {
-  set_inventory drop-file '.github/idd/config.json'
-  run python3 -I "$CHECKER" --source-root "$SRC"
-  assert_failure 1
-  assert_output --partial "FAIL $PAYLOAD/dot_github/idd/config.json: unlisted scoped file"
-}
-
 @test "a malformed inventory fails closed" {
   printf '{ "schemaVersion": 1,\n' > "$SRC/.github/idd/user-global-source.json"
   run python3 -I "$CHECKER" --source-root "$SRC"
   assert_failure 1
   assert_output --partial 'FAIL .github/idd/user-global-source.json: malformed JSON'
-}
-
-@test "an inventory path that escapes the source root is rejected" {
-  set_inventory file-key '../../escape.txt'
-  run python3 -I "$CHECKER" --source-root "$SRC"
-  assert_failure 1
-  assert_output --partial 'unsafe path'
-}
-
-@test "a symbolic link inside a scoped tree is rejected" {
-  ln -s ../../dot_claude/skills/issue-authoring/SKILL.md \
-    "$SRC/home/dot_agents/skills/issue-authoring/linked.md"
-  run python3 -I "$CHECKER" --source-root "$SRC"
-  assert_failure 1
-  assert_output --partial 'FAIL home/dot_agents/skills/issue-authoring/linked.md: symbolic link is not allowed in a scope'
-}
-
-@test "a missing scoped source root is diagnosed" {
-  rm -rf "$SRC/home/dot_agents/skills"
-  run python3 -I "$CHECKER" --source-root "$SRC"
-  assert_failure 1
-  assert_output --partial 'FAIL home/dot_agents/skills: scope source root is missing'
 }
 
 @test "a source root that is not a directory is a usage error" {
@@ -406,7 +237,7 @@ PY
   after="$(tree_digest "$SRC")"
   assert_equal "$after" "$before"
 
-  printf '\nlocal edit\n' >> "$SRC/home/dot_claude/skills/issue-authoring/SKILL.md"
+  printf '\nlocal edit\n' >> "$SRC/home/.chezmoitemplates/idd-user-global-entry"
   before="$(tree_digest "$SRC")"
   run python3 -I "$CHECKER" --source-root "$SRC"
   assert_failure 1
@@ -422,4 +253,53 @@ PY
     python3 -I "$CHECKER" --source-root "$REPO_ROOT"
   assert_success
   assert_output --partial 'consistent'
+}
+
+@test "an entry-text template whose digest differs from the inventory is rejected" {
+  printf '\nlocal edit\n' >> "$SRC/home/.chezmoitemplates/idd-user-global-entry"
+  run python3 -I "$CHECKER" --source-root "$SRC"
+  assert_failure
+  assert_output --partial 'FAIL home/.chezmoitemplates/idd-user-global-entry: digest differs from upstream.entryTextSha256'
+}
+
+@test "an inventory without upstream.entryTextSha256 is rejected" {
+  python3 -I - "$SRC/.github/idd/user-global-source.json" <<'PY'
+import json, sys
+path = sys.argv[1]
+data = json.load(open(path, encoding='utf-8'))
+del data['upstream']['entryTextSha256']
+json.dump(data, open(path, 'w', encoding='utf-8'), indent=2)
+PY
+  run python3 -I "$CHECKER" --source-root "$SRC"
+  assert_failure
+  assert_output --partial 'FAIL .github/idd/user-global-source.json: upstream.entryTextSha256 must be a SHA-256 hex digest'
+}
+
+@test "a harness template that drops the shared entry text is rejected" {
+  sed_in_place 's#{{ template "idd-user-global-entry" . }}#plain text#' "$SRC/home/dot_gemini/GEMINI.md.tmpl"
+  run python3 -I "$CHECKER" --source-root "$SRC"
+  assert_failure
+  assert_output --partial 'FAIL home/dot_gemini/GEMINI.md.tmpl: does not include the shared entry text'
+}
+
+@test "a Claude entry that drops the installer import of the current link is rejected" {
+  sed_in_place 's#\.local/share/idd-skill/current/user-global/entry\.md#.local/share/idd-skill/0.18.0/user-global/entry.md#' "$SRC/home/dot_claude/CLAUDE.md.tmpl"
+  run python3 -I "$CHECKER" --source-root "$SRC"
+  assert_failure
+  assert_output --partial 'FAIL home/dot_claude/CLAUDE.md.tmpl: does not import .local/share/idd-skill/current/user-global/entry.md'
+}
+
+@test "a template that includes a path under the removed payload is rejected" {
+  printf '%s\n' '{{ include "dot_local/share/idd-skill/0.18.0/user-global/entry.md" }}' > "$SRC/home/dot_copilot/extra.tmpl"
+  run python3 -I "$CHECKER" --source-root "$SRC"
+  assert_failure
+  assert_output --partial 'FAIL home/dot_copilot/extra.tmpl: includes a path under the removed payload dot_local/share/idd-skill/'
+}
+
+@test "a symbolic link in place of the shared entry text is rejected" {
+  rm "$SRC/home/.chezmoitemplates/idd-user-global-entry"
+  ln -s "$REPO_ROOT/home/dot_codex/AGENTS.md.tmpl" "$SRC/home/.chezmoitemplates/idd-user-global-entry"
+  run python3 -I "$CHECKER" --source-root "$SRC"
+  assert_failure
+  assert_output --partial 'FAIL home/.chezmoitemplates/idd-user-global-entry: symbolic link is not allowed in the source tree'
 }
