@@ -3,7 +3,7 @@ setlocal
 set "ERRORLEVEL="
 REM Windows-resolvable launcher for the upstream idd-effective-config helper
 REM (dotfiles issue #676; originally introduced by #646). Its PowerShell
-REM twin pins the v0.18.0 release commit b2752028e7ca3c1397138b58556cfc5883364164.
+REM twin pins the v0.20.0 release commit 45b3a9b2b9a339df949176f0cd65430f7c57e98b.
 REM PATHEXT has no .PS1, so a bare idd-effective-config
 REM resolves only through this file. It dispatches to the PowerShell twin
 REM idd-effective-config.ps1 in this same directory, preferring pwsh and

@@ -132,5 +132,5 @@ change are not recorded here. The root cause is unconfirmed.
 4. If the hold continues, open a new issue with the records. Do not edit the
    ruleset, and do not merge around the gate. The owner decides the next step.
 
-The pinned upstream tree is v0.18.0 (commit b2752028), not a vendored copy.
+The pinned upstream tree is v0.20.0 (commit 45b3a9b2), not a vendored copy.
 The overlay's older reference to `0.17.0/` is historical.

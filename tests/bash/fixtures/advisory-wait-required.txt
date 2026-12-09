@@ -1,4 +1,4 @@
-b2752028e7ca3c1397138b58556cfc5883364164
+45b3a9b2b9a339df949176f0cd65430f7c57e98b
 protocolVersion
 prHeadSha
 lastCopilotCommit

@@ -270,7 +270,7 @@ Choose a stricter profile when review culture requires it:
 
 For either non-default profile, record the local rule in
 `docs/idd-local-policy-overlay.md`. The matching phase rules are upstream in
-idd-skill commit `b2752028` under `idd-template/.github/instructions/`
+idd-skill commit `45b3a9b2` under `idd-template/.github/instructions/`
 (`idd-review-snapshot`, `idd-review-triage`, `idd-review-fix`,
 `idd-pre-merge`, and `idd-merge`); do not edit those rules locally. The
 local rule keeps E1 from hiding

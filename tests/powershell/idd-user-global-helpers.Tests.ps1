@@ -14,7 +14,7 @@ BeforeDiscovery {
 BeforeAll {
   $script:BinDir = Join-Path $PSScriptRoot '../../home/dot_local/bin'
   $script:PwshExe = (Get-Process -Id $PID).Path
-  $script:UpstreamCommit = 'b2752028e7ca3c1397138b58556cfc5883364164'
+  $script:UpstreamCommit = '45b3a9b2b9a339df949176f0cd65430f7c57e98b'
   # The twins for the run phase. The BeforeDiscovery list is not a reliable run-time value.
   $script:Twins = @('executable_idd-activation.ps1', 'executable_idd-effective-config.ps1')
   # The Node.js floor witnesses: kind<TAB>version<TAB>clause, comment lines start with #.
@@ -30,7 +30,7 @@ BeforeAll {
 }
 
 Describe 'user-global IDD activation helper twins' {
-  It '<_> invokes the v0.18.0 release commit' -ForEach $script:Twins {
+  It '<_> invokes the v0.20.0 release commit' -ForEach $script:Twins {
     $helper = ($_ -replace '^executable_', '') -replace '\.ps1$', ''
     $wrapper = Join-Path $script:BinDir $_
     $invocationLines = @(Get-Content -LiteralPath $wrapper | Where-Object { $_ -match '^& npx --yes --package ' })
@@ -161,10 +161,10 @@ exit 23
     }
   }
 
-  It 'the floor witness file has 3 floor, 7 accept, and 6 reject rows, and three rows match no clause' {
+  It 'the floor witness file has 3 floor, 6 accept, and 9 reject rows, and three rows match no clause' {
     $script:FloorVersions.Count | Should -Be 3
-    $script:AcceptVersions.Count | Should -Be 7
-    $script:RejectVersions.Count | Should -Be 6
+    $script:AcceptVersions.Count | Should -Be 6
+    $script:RejectVersions.Count | Should -Be 9
     (@($script:FloorRows | Where-Object Clause -eq 'none' | ForEach-Object Version) -join ',') | Should -Be '23.11.0,25.0.0,20.11.0'
   }
 

@@ -21,17 +21,21 @@ re-import (roadmap #419), the 0.12.0 re-import
 sync when the policy changes.
 
 The schema name for each field below comes from the upstream
-[`idd-template/docs/onboarding/policy-decisions.md`](https://github.com/kurone-kito/idd-skill/blob/b2752028e7ca3c1397138b58556cfc5883364164/idd-template/docs/onboarding/policy-decisions.md)
+[`idd-template/docs/onboarding/policy-decisions.md`](https://github.com/kurone-kito/idd-skill/blob/45b3a9b2b9a339df949176f0cd65430f7c57e98b/idd-template/docs/onboarding/policy-decisions.md)
 so future IDD sessions can navigate between the human-readable record
 and the upstream template without surprises.
 
-**Current pinned upstream commit**: `b2752028e7ca3c1397138b58556cfc5883364164`
-(tag `v0.18.0`, annotated tag object `2842fd970d5b30c3a2d33153d8009870af575cb2`),
-selected by issue #741 under roadmap #738. That issue moves the pin from the
-previous release. The v0.18.0 re-import and its lockstep verification are
-sequenced by roadmap #738.
+**Current pinned upstream commit**: `45b3a9b2b9a339df949176f0cd65430f7c57e98b`
+(tag `v0.20.0`, annotated tag object `6d209137ee95f62656a760a3437033d325a9a6f1`),
+selected by issue #783 under roadmap #781. That issue moves the pin from
+v0.18.0 (`b2752028`). The v0.20.0 move and its lockstep verification are
+sequenced by roadmap #781.
 
-**Previous pinned upstream commit**: `77befdd4030757464bed7f31c7dfe6d0a404a18b`
+**Previous pinned upstream commit**: `b2752028e7ca3c1397138b58556cfc5883364164`
+(tag `v0.18.0`, annotated tag object `2842fd970d5b30c3a2d33153d8009870af575cb2`),
+selected by issue #741 under roadmap #738 and replaced by issue #783.
+
+**Earlier pinned upstream commit**: `77befdd4030757464bed7f31c7dfe6d0a404a18b`
 (tag `v0.17.0`), selected by roadmap #674's re-import, starting with
 issue #678. Before that, `ae16f497434a5023dfaa28f965fc2af92ebf055d`
 (abbreviated `ae16f49`; tag `v0.14.0`) was selected by roadmap #540's
@@ -257,7 +261,7 @@ The discover, suitability, review-snapshot, advisory-wait, and
 pre-merge phases may invoke the helper manifest via:
 
 ```sh
-npx --yes --package https://codeload.github.com/kurone-kito/idd-skill/tar.gz/b2752028e7ca3c1397138b58556cfc5883364164 \
+npx --yes --package https://codeload.github.com/kurone-kito/idd-skill/tar.gz/45b3a9b2b9a339df949176f0cd65430f7c57e98b \
   idd-helper-bundle-manifest --profile ephemeral-npx
 ```
 
@@ -948,8 +952,8 @@ A signing failure no longer stops the IDD loop, and no setting restores that sto
 
 | Key | Status | Notes |
 | --- | --- | --- |
-| `iddVersion` | **explicit: `"0.18.0"`** | Pinned by issue #741. |
-| `helperRuntime.packageSpec` | **explicit: v0.18.0 commit archive** | Pinned to `https://codeload.github.com/kurone-kito/idd-skill/tar.gz/b2752028e7ca3c1397138b58556cfc5883364164`; `helperRuntime.profile` remains `ephemeral-npx`. |
+| `iddVersion` | **explicit: `"0.20.0"`** | Pinned by issue #783. |
+| `helperRuntime.packageSpec` | **explicit: v0.20.0 commit archive** | Pinned to `https://codeload.github.com/kurone-kito/idd-skill/tar.gz/45b3a9b2b9a339df949176f0cd65430f7c57e98b`; `helperRuntime.profile` remains `ephemeral-npx`. |
 | `critiqueLoop.triageRecord` | **explicit: `"off"`** | Added by issue #741. |
 | `critiqueLoop.deferRelaxAtRounds` | **explicit: `null`** | Added by issue #741. |
 | `critiqueLoop.deferAllAfterRounds` | **explicit: `null`** | Added by issue #741. |
