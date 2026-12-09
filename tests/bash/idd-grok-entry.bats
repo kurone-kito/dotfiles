@@ -33,20 +33,15 @@ setup() {
   assert_equal "$grok_block" "$codex_block"
 }
 
-@test "the Grok entry includes the vendored entry path of the payload release" {
-  local version
-  version=$(cat "$REPO_ROOT/home/dot_local/share/idd-skill/symlink_current")
-  run grep -F "{{ include \"dot_local/share/idd-skill/$version/user-global/entry.md\" }}" "$GROK_TEMPLATE"
+@test "the Grok entry includes the shared IDD entry template" {
+  run grep -F '{{ template "idd-user-global-entry" . }}' "$GROK_TEMPLATE"
   assert_success
 }
 
-@test "the Grok entry template names no other payload release and no 0.17.0 path" {
-  local version
+@test "the Grok entry template names no payload release path" {
   [ -f "$GROK_TEMPLATE" ] || fail "no Grok entry template"
-  version=$(cat "$REPO_ROOT/home/dot_local/share/idd-skill/symlink_current")
   run grep -F '0.17.0' "$GROK_TEMPLATE"
   assert_failure
-  run bash -c 'grep -oE "idd-skill/[0-9]+\.[0-9]+\.[0-9]+" "$1" | sort -u' _ "$GROK_TEMPLATE"
-  assert_success
-  assert_output "idd-skill/$version"
+  run grep -E 'idd-skill/[0-9]+\.[0-9]+\.[0-9]+' "$GROK_TEMPLATE"
+  assert_failure
 }
