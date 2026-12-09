@@ -269,10 +269,10 @@ Choose a stricter profile when review culture requires it:
   the reviewer or maintainer owns conversation resolution.
 
 For either non-default profile, record the local rule in
-`docs/idd-local-policy-overlay.md`. The matching phase rules are vendored
-upstream under `home/dot_local/share/idd-skill/0.17.0/dot_github/instructions/`
+`docs/idd-local-policy-overlay.md`. The matching phase rules are upstream in
+idd-skill commit `b2752028` under `idd-template/.github/instructions/`
 (`idd-review-snapshot`, `idd-review-triage`, `idd-review-fix`,
-`idd-pre-merge`, and `idd-merge`); do not edit those copies locally. The
+`idd-pre-merge`, and `idd-merge`); do not edit those rules locally. The
 local rule keeps E1 from hiding
 human threads that need acknowledgement, E7 verifies the stricter
 resolution rule, and F2/F3 do not treat agent-handled human threads as
@@ -342,8 +342,8 @@ stale checks and heartbeat guidance stay consistent.
 For CI wait behavior, keep `.github/idd/config.json`
 `ciWait.runningTimeout`, `ciWait.generationTimeout`, and
 `ciWait.rerunPolicy` aligned with the `idd-ci`, `idd-review-fix`, and
-`idd-pre-merge` phase rules in the vendored payload under
-`home/dot_local/share/idd-skill/0.17.0/dot_github/instructions/`, and record
+`idd-pre-merge` phase rules in the pinned upstream under
+`idd-template/.github/instructions/`, and record
 any local deviation in `docs/idd-local-policy-overlay.md`. The distributed
 default `rerun-once` preserves the current one-rerun recovery path;
 `hold` disables automatic reruns and turns the first eligible infra or
