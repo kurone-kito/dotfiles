@@ -274,9 +274,9 @@ PY
   assert_output --partial 'no required names'
 }
 
-# The two instruction copies are fixtures, byte-identical to the v0.18.0 files
+# The two instruction copies are fixtures, byte-identical to the upstream files
 # they were taken from. A change to either copy fails this case.
-@test "the advisory-wait instruction fixtures match their recorded v0.18.0 digests" {
+@test "the advisory-wait instruction fixtures match their recorded digests" {
   run python3 -I -c '
 import hashlib, sys
 pairs = ((sys.argv[1], sys.argv[3]), (sys.argv[2], sys.argv[4]))

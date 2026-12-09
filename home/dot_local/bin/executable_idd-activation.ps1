@@ -1,9 +1,9 @@
 #!/usr/bin/env pwsh
 # Windows twin of executable_idd-activation (POSIX sh): exposes the
-# upstream `idd-activation` helper of kurone-kito/idd-skill v0.18.0 for the
+# upstream `idd-activation` helper of kurone-kito/idd-skill v0.20.0 for the
 # user-global IDD payload (dotfiles issue #676; originally introduced by #646
 # under roadmap #643). It runs commit
-# b2752028e7ca3c1397138b58556cfc5883364164 from its codeload
+# 45b3a9b2b9a339df949176f0cd65430f7c57e98b from its codeload
 # tarball through npx, which caches the package itself; nothing is
 # installed globally.
 #
@@ -14,13 +14,13 @@
 #
 # Usage: idd-activation [--cwd <path>] [-h|--help]
 if (-not (Get-Command npx -ErrorAction SilentlyContinue)) {
-  [Console]::Error.WriteLine('idd-activation: npx is required (Node.js 22.23.2+, 24.2.0+, or 26+)')
+  [Console]::Error.WriteLine('idd-activation: npx is required (Node.js 22.23.5+, 24.2.0+, or 26+)')
   exit 1
 }
-& node -e "const [a, b, c] = process.versions.node.split('.').map(Number); process.exit((a === 22 && (b > 23 || (b === 23 && c >= 2))) || (a === 24 && b >= 2) || a >= 26 ? 0 : 1);" 2>$null
+& node -e "const [a, b, c] = process.versions.node.split('.').map(Number); process.exit((a === 22 && (b > 23 || (b === 23 && c >= 5))) || (a === 24 && b >= 2) || a >= 26 ? 0 : 1);" 2>$null
 if ($LASTEXITCODE -ne 0) {
-  [Console]::Error.WriteLine('idd-activation: needs Node.js 22.23.2+, 24.2.0+, or 26+')
+  [Console]::Error.WriteLine('idd-activation: needs Node.js 22.23.5+, 24.2.0+, or 26+')
   exit 1
 }
-& npx --yes --package 'https://codeload.github.com/kurone-kito/idd-skill/tar.gz/b2752028e7ca3c1397138b58556cfc5883364164' idd-activation @args
+& npx --yes --package 'https://codeload.github.com/kurone-kito/idd-skill/tar.gz/45b3a9b2b9a339df949176f0cd65430f7c57e98b' idd-activation @args
 exit $LASTEXITCODE

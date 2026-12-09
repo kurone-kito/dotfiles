@@ -3,17 +3,17 @@
 # Tests for the user-global IDD activation helper wrappers (dotfiles issue
 # #676; originally introduced by #646 under roadmap #643). Each execution
 # wrapper runs upstream kurone-kito/idd-skill commit
-# b2752028e7ca3c1397138b58556cfc5883364164 (v0.18.0) through npx.
+# 45b3a9b2b9a339df949176f0cd65430f7c57e98b (v0.20.0) through npx.
 #
 # The runtime cases fetch that tarball on the first run, so they need
 # network access to codeload.github.com. They also need a Node.js that
-# satisfies the upstream engines (22.23.2+, 24.2.0+, or 26+): on an older
+# satisfies the upstream engines (22.23.5+, 24.2.0+, or 26+): on an older
 # Node the upstream CLI prints nothing and exits 0. A missing npx fails the
 # test; it is never skipped.
 
 bats_require_minimum_version 1.5.0
 
-UPSTREAM_COMMIT='b2752028e7ca3c1397138b58556cfc5883364164'
+UPSTREAM_COMMIT='45b3a9b2b9a339df949176f0cd65430f7c57e98b'
 
 setup() {
   load 'helpers/bats-support/load'
@@ -45,7 +45,7 @@ setup() {
 # the wrappers through npx, so a missing npx must not pass silently.
 require_npx() {
   if ! command -v npx >/dev/null 2>&1; then
-    echo "npx is required on PATH (Node.js 22.23.2+, 24.2.0+, or 26+)" >&2
+    echo "npx is required on PATH (Node.js 22.23.5+, 24.2.0+, or 26+)" >&2
     return 1
   fi
 }
@@ -104,21 +104,21 @@ NODE
   chmod +x "$1/node"
 }
 
-@test "executable_idd-activation invokes the upstream v0.18.0 commit" {
+@test "executable_idd-activation invokes the upstream v0.20.0 commit" {
   run grep -F -- "exec npx --yes --package \"https://codeload.github.com/kurone-kito/idd-skill/tar.gz/$UPSTREAM_COMMIT\" idd-activation \"\$@\"" "$BIN_DIR/executable_idd-activation"
   assert_success
 }
 
-@test "executable_idd-activation.ps1 pins upstream v0.18.0 commit" {
+@test "executable_idd-activation.ps1 pins upstream v0.20.0 commit" {
   assert_file_contains "$BIN_DIR/executable_idd-activation.ps1" "$UPSTREAM_COMMIT"
 }
 
-@test "executable_idd-effective-config invokes the upstream v0.18.0 commit" {
+@test "executable_idd-effective-config invokes the upstream v0.20.0 commit" {
   run grep -F -- "exec npx --yes --package \"https://codeload.github.com/kurone-kito/idd-skill/tar.gz/$UPSTREAM_COMMIT\" idd-effective-config \"\$@\"" "$BIN_DIR/executable_idd-effective-config"
   assert_success
 }
 
-@test "executable_idd-effective-config.ps1 pins upstream v0.18.0 commit" {
+@test "executable_idd-effective-config.ps1 pins upstream v0.20.0 commit" {
   assert_file_contains "$BIN_DIR/executable_idd-effective-config.ps1" "$UPSTREAM_COMMIT"
 }
 
@@ -245,10 +245,10 @@ floor_message() {
   done
 }
 
-@test "the floor witness file has 3 floor, 7 accept, and 6 reject rows, and three rows match no clause" {
+@test "the floor witness file has 3 floor, 6 accept, and 9 reject rows, and three rows match no clause" {
   [ "$(floor_versions floor | wc -l)" -eq 3 ]
-  [ "$(floor_versions accept | wc -l)" -eq 7 ]
-  [ "$(floor_versions reject | wc -l)" -eq 6 ]
+  [ "$(floor_versions accept | wc -l)" -eq 6 ]
+  [ "$(floor_versions reject | wc -l)" -eq 9 ]
   run awk -F'\t' '!/^#/ && $3 == "none" { print $2 }' "$REPO_ROOT/tests/bash/fixtures/idd-node-floor.tsv"
   assert_output "23.11.0
 25.0.0

@@ -1,13 +1,13 @@
 {
   "schemaVersion": 1,
-  "release": "0.18.0",
+  "release": "0.20.0",
   "upstream": {
     "repository": "kurone-kito/idd-skill",
-    "tag": "v0.18.0",
-    "tagObject": "2842fd970d5b30c3a2d33153d8009870af575cb2",
-    "commit": "b2752028e7ca3c1397138b58556cfc5883364164",
-    "archiveSha256": "b77fb78d9a0d1f94b24e86303f2efb6b4b422ff7820f3ea41da07e1e771162c0",
-    "packageSpec": "https://codeload.github.com/kurone-kito/idd-skill/tar.gz/b2752028e7ca3c1397138b58556cfc5883364164",
+    "tag": "v0.20.0",
+    "tagObject": "6d209137ee95f62656a760a3437033d325a9a6f1",
+    "commit": "45b3a9b2b9a339df949176f0cd65430f7c57e98b",
+    "archiveSha256": "3567d05fbff28d5c45c73a4f13ddd49813b12648866c532d3017ae066d2799a6",
+    "packageSpec": "https://codeload.github.com/kurone-kito/idd-skill/tar.gz/45b3a9b2b9a339df949176f0cd65430f7c57e98b",
     "entryTextSha256": "a02586923d9b4c122a1b32f1ef40cbd16dca6ea7369af6771e7cb2af8f6fd434"
   },
   "hostSeams": [

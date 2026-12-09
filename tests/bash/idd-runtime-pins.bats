@@ -283,7 +283,7 @@ PY
 }
 
 @test "a Claude entry that drops the installer import of the current link is rejected" {
-  sed_in_place 's#\.local/share/idd-skill/current/user-global/entry\.md#.local/share/idd-skill/0.18.0/user-global/entry.md#' "$SRC/home/dot_claude/CLAUDE.md.tmpl"
+  sed_in_place 's#\.local/share/idd-skill/current/user-global/entry\.md#.local/share/idd-skill/0.20.0/user-global/entry.md#' "$SRC/home/dot_claude/CLAUDE.md.tmpl"
   run python3 -I "$CHECKER" --source-root "$SRC"
   assert_failure
   assert_output --partial 'FAIL home/dot_claude/CLAUDE.md.tmpl: does not import .local/share/idd-skill/current/user-global/entry.md'
@@ -292,7 +292,7 @@ PY
 # The removed path is assembled at runtime so this file does not repeat it.
 @test "a template that includes a path under the removed payload is rejected" {
   removed="dot_local/share"'/idd-skill/'
-  printf '%s\n' "{{ include \"${removed}0.18.0/user-global/entry.md\" }}" > "$SRC/home/dot_copilot/extra.tmpl"
+  printf '%s\n' "{{ include \"${removed}0.20.0/user-global/entry.md\" }}" > "$SRC/home/dot_copilot/extra.tmpl"
   run python3 -I "$CHECKER" --source-root "$SRC"
   assert_failure
   assert_output --partial "FAIL home/dot_copilot/extra.tmpl: includes a path under the removed payload ${removed}"
@@ -300,7 +300,7 @@ PY
 
 @test "an extensionless shared template that includes the removed payload is rejected" {
   removed="dot_local/share"'/idd-skill/'
-  printf '%s\n' "{{ include \"${removed}0.18.0/user-global/entry.md\" }}" > "$SRC/home/.chezmoitemplates/extra-include"
+  printf '%s\n' "{{ include \"${removed}0.20.0/user-global/entry.md\" }}" > "$SRC/home/.chezmoitemplates/extra-include"
   run python3 -I "$CHECKER" --source-root "$SRC"
   assert_failure
   assert_output --partial "FAIL home/.chezmoitemplates/extra-include: includes a path under the removed payload ${removed}"
