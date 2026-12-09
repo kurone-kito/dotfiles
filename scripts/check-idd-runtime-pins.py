@@ -259,7 +259,9 @@ def check_no_removed_payload(root, problems):
     dirs[:] = [name for name in dirs if not is_link(os.path.join(current, name))]
     for name in files:
       full = os.path.join(current, name)
-      if not name.endswith('.tmpl') or is_link(full):
+      # Scan every regular file: shared templates such as
+      # .chezmoitemplates/ entries may have no .tmpl suffix.
+      if is_link(full):
         continue
       rel = os.path.relpath(full, root).replace(os.sep, '/')
       with open(full, 'rb') as handle:
