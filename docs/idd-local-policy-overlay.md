@@ -21,7 +21,7 @@ route IDD work to this overlay.
 
 The local copies of the instruction and skill trees that earlier revisions
 kept under `.github/instructions/` and `.claude/skills/` were removed by issue
-680. The vendored payload they came from is
+680. The vendored payload they came from was
 `home/dot_local/share/idd-skill/0.17.0/`, and the active routing comes from
 the `idd-activation` result.
 
@@ -219,7 +219,7 @@ companion.
 This overlay preserves non-equivalent IDD behavior for future
 local-import retirement. #679 left the imported files in place. #680
 removed the duplicate copies, so each retained row is now compared with
-the vendored payload, not with a local file. Re-evaluate a retained row
+the pinned upstream payload, not with a local file. Re-evaluate a retained row
 only after a new source comparison and an explicit repository policy
 decision.
 

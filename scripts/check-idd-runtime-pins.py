@@ -4,14 +4,14 @@
 Compares the checked-in inventory `.github/idd/user-global-source.json` with
 the chezmoi source under a source root (the repository root by default):
 
-- the selected payload and the two skill trees: the file set and each
-  file's SHA-256 digest must match the inventory exactly;
-- the selected payload pointer (`symlink_current`) and the Windows
-  `current` pointer version;
+- the shared entry text `home/.chezmoitemplates/idd-user-global-entry`: its
+  SHA-256 digest must equal `upstream.entryTextSha256`, each harness template
+  must include it through the named template, and the Claude entry must
+  import the installer-provided `current` link;
+- no template may include a path under the removed vendored payload;
 - every `executable_idd-*` wrapper: each pinned idd-skill commit and each
   40-character commit token must be the inventory commit, and a launcher
   that calls `npx` must carry the exact package spec;
-- the versioned harness-entry references;
 - the repository's own `iddVersion` and `helperRuntime.packageSpec`.
 
 The check is read-only. It never reads the operator's home directory, runs
@@ -34,26 +34,20 @@ import sys
 
 INVENTORY = '.github/idd/user-global-source.json'
 REPO_CONFIG = '.github/idd/config.json'
-POINTER = 'home/dot_local/share/idd-skill/symlink_current'
-WINDOWS_POINTER = 'home/run_after_83-link-idd-skill-xdg-data.ps1'
 WRAPPER_DIR = 'home/dot_local/bin'
 WRAPPER_PREFIX = 'executable_idd-'
-HARNESS_ENTRIES = {
-  'home/dot_claude/CLAUDE.md.tmpl': 'current',
-  'home/dot_codex/AGENTS.md.tmpl': 'versioned',
-  'home/dot_config/opencode/AGENTS.md.tmpl': 'versioned',
-  'home/dot_copilot/copilot-instructions.md.tmpl': 'versioned',
-  'home/dot_gemini/GEMINI.md.tmpl': 'versioned',
-  'home/dot_grok/AGENTS.md.tmpl': 'versioned',
-}
-# The scopes the inventory must carry, each with the source and installed root
-# it must name. {release} is the inventory release.
-EXPECTED_SCOPES = {
-  'payload': ('home/dot_local/share/idd-skill/{release}',
-              '.local/share/idd-skill/{release}'),
-  'skills-claude': ('home/dot_claude/skills', '.claude/skills'),
-  'skills-agents': ('home/dot_agents/skills', '.agents/skills'),
-}
+ENTRY_TEXT = 'home/.chezmoitemplates/idd-user-global-entry'
+ENTRY_CALL = '{{ template "idd-user-global-entry" . }}'
+HARNESS_TEMPLATES = (
+  'home/dot_codex/AGENTS.md.tmpl',
+  'home/dot_config/opencode/AGENTS.md.tmpl',
+  'home/dot_copilot/copilot-instructions.md.tmpl',
+  'home/dot_gemini/GEMINI.md.tmpl',
+  'home/dot_grok/AGENTS.md.tmpl',
+)
+CLAUDE_TEMPLATE = 'home/dot_claude/CLAUDE.md.tmpl'
+CLAUDE_IMPORT = '.local/share/idd-skill/current/user-global/entry.md'
+REMOVED_PAYLOAD = 'dot_local/share/idd-skill/'
 # Every launcher this repository ships. A missing or extra wrapper fails.
 EXPECTED_WRAPPERS = frozenset(
   WRAPPER_PREFIX + name + suffix
@@ -66,8 +60,6 @@ SHA1_HEX = re.compile(r'^[0-9a-f]{40}$')
 SHA256_HEX = re.compile(r'^[0-9a-f]{64}$')
 COMMIT_TOKEN = re.compile(r'(?<![0-9a-f])[0-9a-f]{40}(?![0-9a-f])')
 SPEC_PIN = re.compile(r'kurone-kito/idd-skill/tar\.gz/([0-9A-Za-z]+)')
-VERSION_PATH = re.compile(r'idd-skill/([0-9]+\.[0-9]+\.[0-9]+)(?![0-9]|\.[0-9])')
-PS_VERSION = re.compile(r"^\$version\s*=\s*'([^']*)'\s*$", re.MULTILINE)
 
 
 # An npx command in command position: at the start of a line, or after exec,
@@ -97,13 +89,6 @@ def safe_rel(path):
   if path.startswith('/') or re.match(r'^[A-Za-z]:', path):
     return False
   return all(part not in ('', '.', '..') for part in path.split('/'))
-
-
-def chezmoi_name(rel):
-  """Map an installed relative path to its chezmoi source spelling."""
-  return '/'.join(
-    ('dot_' + part[1:]) if part.startswith('.') else part
-    for part in rel.split('/'))
 
 
 def read_regular(root, rel, problems):
@@ -166,46 +151,9 @@ def load_inventory(root, problems):
   if upstream.get('packageSpec') != expected_spec:
     problems.add(INVENTORY, 'upstream.packageSpec must be the codeload URL of upstream.commit')
     return None
-  scopes = inventory.get('scopes')
-  if not isinstance(scopes, list) or not scopes:
-    problems.add(INVENTORY, 'scopes must be a non-empty list')
-    return None
-  seen = set()
-  for scope in scopes:
-    if not isinstance(scope, dict) or not isinstance(scope.get('id'), str):
-      problems.add(INVENTORY, 'every scope needs a string id')
-      return None
-    if scope['id'] in seen:
-      problems.add(INVENTORY, 'duplicate scope id %s' % scope['id'])
-      return None
-    seen.add(scope['id'])
-    expected_roots = EXPECTED_SCOPES.get(scope['id'])
-    if expected_roots is None:
-      problems.add(INVENTORY, 'unexpected scope id %s' % scope['id'])
-      return None
-    wanted = [root.format(release=release) for root in expected_roots]
-    if [scope.get('sourceRoot'), scope.get('installedRoot')] != wanted:
-      problems.add(INVENTORY, 'scope %s must name %s and %s'
-                   % (scope['id'], wanted[0], wanted[1]))
-      return None
-    for key in ('sourceRoot', 'installedRoot'):
-      if not safe_rel(scope.get(key)):
-        problems.add(INVENTORY, 'scope %s has an unsafe %s' % (scope['id'], key))
-        return None
-    files = scope.get('files')
-    if not isinstance(files, dict) or not files:
-      problems.add(INVENTORY, 'scope %s needs a non-empty files object' % scope['id'])
-      return None
-    for rel, value in files.items():
-      if not safe_rel(rel):
-        problems.add(INVENTORY, 'scope %s has an unsafe path: %r' % (scope['id'], rel))
-        return None
-      if not isinstance(value, str) or not SHA256_HEX.match(value):
-        problems.add(INVENTORY, 'scope %s digest for %s is not SHA-256' % (scope['id'], rel))
-        return None
-  if seen != set(EXPECTED_SCOPES):
-    problems.add(INVENTORY, 'inventory must carry exactly the scopes %s'
-                 % ', '.join(sorted(EXPECTED_SCOPES)))
+  entry_digest = upstream.get('entryTextSha256')
+  if not isinstance(entry_digest, str) or not SHA256_HEX.match(entry_digest):
+    problems.add(INVENTORY, 'upstream.entryTextSha256 must be a SHA-256 hex digest')
     return None
   return inventory
 
@@ -233,74 +181,6 @@ def path_has_symlink(root, rel):
     if is_link(current):
       return True
   return False
-
-
-def walk_scope(root, source_root, problems):
-  """Return {relative path: absolute path} for regular files under a scope."""
-  top = os.path.join(root, *source_root.split('/'))
-  if path_has_symlink(root, source_root) or not os.path.isdir(top):
-    problems.add(source_root, 'scope source root is missing or not a directory')
-    return None
-  found = {}
-  for current, dirs, files in os.walk(top, followlinks=False):
-    for name in dirs + files:
-      full = os.path.join(current, name)
-      rel = os.path.relpath(full, top).replace(os.sep, '/')
-      if is_link(full):
-        problems.add('%s/%s' % (source_root, rel), 'symbolic link is not allowed in a scope')
-      elif os.path.isfile(full):
-        found[rel] = full
-    # Do not descend into a link or junction: its target lies outside the scope.
-    dirs[:] = [name for name in dirs if not is_link(os.path.join(current, name))]
-  return found
-
-
-def check_scope(root, scope, problems):
-  source_root = scope['sourceRoot']
-  # Inventory keys are installed paths; compare them in chezmoi source spelling.
-  listed = {}
-  for rel, value in scope['files'].items():
-    name = chezmoi_name(rel)
-    if name in listed:
-      problems.add('%s/%s' % (source_root, name),
-                   'two inventory paths map to this source path')
-      return 0
-    listed[name] = value
-  actual = walk_scope(root, source_root, problems)
-  if actual is None:
-    return 0
-  for rel in sorted(set(listed) - set(actual)):
-    problems.add('%s/%s' % (source_root, rel),
-                 'listed in the inventory but missing from the source')
-  for rel in sorted(set(actual) - set(listed)):
-    problems.add('%s/%s' % (source_root, rel),
-                 'unlisted scoped file: not in the inventory')
-  for rel in sorted(set(listed) & set(actual)):
-    path = '%s/%s' % (source_root, rel)
-    data = read_regular(root, path, problems)
-    if data is not None and digest(data) != listed[rel]:
-      problems.add(path, 'digest differs from the inventory (scope %s)' % scope['id'])
-  return len(listed)
-
-
-def check_pointer(root, release, problems):
-  data = read_regular(root, POINTER, problems)
-  if data is None:
-    return
-  value = data.decode('utf-8', 'replace').strip()
-  if value != release:
-    problems.add(POINTER, 'selected payload pointer names %r, expected %s' % (value, release))
-
-
-def check_windows_pointer(root, release, problems):
-  data = read_regular(root, WINDOWS_POINTER, problems)
-  if data is None:
-    return
-  matches = PS_VERSION.findall(data.decode('utf-8', 'replace'))
-  if len(matches) != 1:
-    problems.add(WINDOWS_POINTER, 'expected exactly one $version assignment, found %d' % len(matches))
-  elif matches[0] != release:
-    problems.add(WINDOWS_POINTER, 'Windows current-pointer version is %r, expected %s' % (matches[0], release))
 
 
 def check_wrappers(root, commit, spec, problems):
@@ -351,21 +231,43 @@ def check_wrappers(root, commit, spec, problems):
   return count
 
 
-def check_harness_entries(root, release, problems):
-  expected = {
-    'current': '.local/share/idd-skill/current/user-global/entry.md',
-    'versioned': 'dot_local/share/idd-skill/%s/user-global/entry.md' % release,
-  }
-  for rel, kind in sorted(HARNESS_ENTRIES.items()):
-    data = read_regular(root, rel, problems)
-    if data is None:
-      continue
-    text = data.decode('utf-8', 'replace')
-    for version in set(VERSION_PATH.findall(text)):
-      if version != release:
-        problems.add(rel, 'harness entry names version %s, expected %s' % (version, release))
-    if expected[kind] not in text:
-      problems.add(rel, 'harness entry does not reference %s' % expected[kind])
+def read_text(root, rel, problems):
+  data = read_regular(root, rel, problems)
+  return None if data is None else data.decode('utf-8', 'replace')
+
+
+def check_entry_text(root, inventory, problems):
+  data = read_regular(root, ENTRY_TEXT, problems)
+  if data is not None and digest(data) != inventory['upstream']['entryTextSha256']:
+    problems.add(ENTRY_TEXT, 'digest differs from upstream.entryTextSha256')
+  for rel in HARNESS_TEMPLATES:
+    text = read_text(root, rel, problems)
+    if text is not None and ENTRY_CALL not in text:
+      problems.add(rel, 'does not include the shared entry text %s' % ENTRY_CALL)
+  claude = read_text(root, CLAUDE_TEMPLATE, problems)
+  if claude is not None and CLAUDE_IMPORT not in claude:
+    problems.add(CLAUDE_TEMPLATE, 'does not import %s' % CLAUDE_IMPORT)
+
+
+def check_no_removed_payload(root, problems):
+  top = os.path.join(root, 'home')
+  if path_has_symlink(root, 'home') or not os.path.isdir(top):
+    problems.add('home', 'source home directory is missing or not a directory')
+    return
+  for current, dirs, files in os.walk(top, followlinks=False):
+    # Do not descend into a link or junction: its target lies outside the source.
+    dirs[:] = [name for name in dirs if not is_link(os.path.join(current, name))]
+    for name in files:
+      full = os.path.join(current, name)
+      # Scan every regular file: shared templates such as
+      # .chezmoitemplates/ entries may have no .tmpl suffix.
+      if is_link(full):
+        continue
+      rel = os.path.relpath(full, root).replace(os.sep, '/')
+      with open(full, 'rb') as handle:
+        text = handle.read().decode('utf-8', 'replace')
+      if REMOVED_PAYLOAD in text:
+        problems.add(rel, 'includes a path under the removed payload %s' % REMOVED_PAYLOAD)
 
 
 def check_repo_config(root, release, spec, problems):
@@ -397,18 +299,13 @@ def run(root):
     return problems, None
   release = inventory['release']
   upstream = inventory['upstream']
-  total = 0
-  for scope in inventory['scopes']:
-    total += check_scope(root, scope, problems)
-  check_pointer(root, release, problems)
-  check_windows_pointer(root, release, problems)
+  check_entry_text(root, inventory, problems)
+  check_no_removed_payload(root, problems)
   wrappers = check_wrappers(root, upstream['commit'], upstream['packageSpec'], problems)
-  check_harness_entries(root, release, problems)
   check_repo_config(root, release, upstream['packageSpec'], problems)
   summary = {
     'release': release,
     'commit': upstream['commit'],
-    'scopedFiles': total,
     'wrappers': wrappers,
   }
   return problems, summary
@@ -434,8 +331,8 @@ def main(argv):
     sys.stdout.write('idd-runtime-pins: %d problem(s)\n' % len(problems.items))
     return 1
   sys.stdout.write(
-    'idd-runtime-pins: consistent (release %s, commit %s, %d scoped files, %d wrappers)\n'
-    % (summary['release'], summary['commit'], summary['scopedFiles'], summary['wrappers']))
+    'idd-runtime-pins: consistent (release %s, commit %s, %d wrappers)\n'
+    % (summary['release'], summary['commit'], summary['wrappers']))
   return 0
 
 

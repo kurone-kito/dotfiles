@@ -210,8 +210,9 @@ harness list (see [Assumptions](#assumptions)).
 ## Payload
 
 The payload is the 70 files under `.local/share/idd-skill/0.18.0/` in the run.
-They are byte-identical to the vendored copy in this repository,
-`home/dot_local/share/idd-skill/0.18.0`, through chezmoi source names.
+They were byte-identical to the vendored copy in
+`home/dot_local/share/idd-skill/0.18.0`, through chezmoi source names,
+before issue 782.
 Relative to the previous pinned release, the payload gains
 `docs/idd-worktree-setup.md` and `user-global/skill-entry.md`, so it is 70 files,
 not 68.

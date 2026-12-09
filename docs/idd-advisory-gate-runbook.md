@@ -103,7 +103,7 @@ change are not recorded here. The root cause is unconfirmed.
   check is not established here.
 - Do not push a new commit, or merge the base branch in, to force a new run. The
   recovery in step 3 below uses no new commit. The branch-sync merge named in
-  the stale-definition rule (vendored lines 295 to 304) needs that rule's
+  the stale-definition rule (pinned upstream lines 295 to 304) needs that rule's
   precondition, which does not hold here (see step 3).
 
 ## If startup_failure recurs
@@ -111,9 +111,9 @@ change are not recorded here. The root cause is unconfirmed.
 1. Run the read-only checks and record the values with the UTC time of the read.
 2. Record the run ID, its start time, its head SHA, and the text shown on the
    run page.
-3. Close and reopen the PR on the same head, with no new commit. The vendored
-   IDD instructions
-   (`home/dot_local/share/idd-skill/0.18.0/dot_github/instructions/idd-ci.instructions.md`,
+3. Close and reopen the PR on the same head, with no new commit. The pinned
+   upstream IDD instructions
+   ([`idd-template/.github/instructions/idd-ci.instructions.md`](https://github.com/kurone-kito/idd-skill/blob/b2752028e7ca3c1397138b58556cfc5883364164/idd-template/.github/instructions/idd-ci.instructions.md),
    lines 295 to 310) state two rules. The first, "Stale workflow definition
    after a rerun", says: "If a required check keeps failing the same way after a
    rerun and its workflow file changed on `{development-branch}` since, the
@@ -121,8 +121,8 @@ change are not recorded here. The root cause is unconfirmed.
    precondition does not hold here: the workflow file has no change after
    `6ec57cf` (2026-11-28T00:31:42+09:00), which precedes the window. The second
    says that a `startup_failure` of `idd-advisory-convergence` is recovered by
-   closing and reopening the PR on the same head, with no new commit. The
-   vendored text attributes that second rule to kurone-kito/idd-skill PR #5153,
+   closing and reopening the PR on the same head, with no new commit. The pinned
+   upstream text attributes that second rule to kurone-kito/idd-skill PR #5153,
    observed on 2026-11-09; this runbook does not verify that attribution. The
    reopen is not a verified fix. On 2026-12-05 the first reopen on head
    `c8e9833` (12:51:48Z) ended `startup_failure` again (run 47521902763). The
@@ -132,5 +132,5 @@ change are not recorded here. The root cause is unconfirmed.
 4. If the hold continues, open a new issue with the records. Do not edit the
    ruleset, and do not merge around the gate. The owner decides the next step.
 
-The vendored tree is 0.18.0. The overlay's older reference to `0.17.0/` is
-historical.
+The pinned upstream tree is v0.18.0 (commit b2752028), not a vendored copy.
+The overlay's older reference to `0.17.0/` is historical.
