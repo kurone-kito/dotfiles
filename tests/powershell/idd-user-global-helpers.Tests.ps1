@@ -8,6 +8,7 @@ BeforeDiscovery {
   $script:Twins = @(
     'executable_idd-activation.ps1'
     'executable_idd-effective-config.ps1'
+    'executable_idd-onboard.ps1'
   )
 }
 
@@ -16,7 +17,7 @@ BeforeAll {
   $script:PwshExe = (Get-Process -Id $PID).Path
   $script:UpstreamCommit = 'b14123a12aef46366d59e7569b222c89170efbbf'
   # The twins for the run phase. The BeforeDiscovery list is not a reliable run-time value.
-  $script:Twins = @('executable_idd-activation.ps1', 'executable_idd-effective-config.ps1')
+  $script:Twins = @('executable_idd-activation.ps1', 'executable_idd-effective-config.ps1', 'executable_idd-onboard.ps1')
   # The Node.js floor witnesses: kind<TAB>version<TAB>clause, comment lines start with #.
   $script:FloorRows = @(Get-Content -LiteralPath (Join-Path $PSScriptRoot '../bash/fixtures/idd-node-floor.tsv') |
     Where-Object { $_ -notmatch '^#' } |
@@ -168,7 +169,7 @@ exit 23
     (@($script:FloorRows | Where-Object Clause -eq 'none' | ForEach-Object Version) -join ',') | Should -Be '23.11.0,25.0.0,20.11.0'
   }
 
-  It 'the <_>.cmd launcher forwards the twin exit status when npx is missing' -ForEach @('idd-activation', 'idd-effective-config') -Skip:($env:OS -ne 'Windows_NT') {
+  It 'the <_>.cmd launcher forwards the twin exit status when npx is missing' -ForEach @('idd-activation', 'idd-effective-config', 'idd-onboard') -Skip:($env:OS -ne 'Windows_NT') {
     $helper = $_
     # The launcher finds its twin by the deployed name, so stage both files
     # under their deployed names (chezmoi drops the executable_ prefix).
@@ -198,7 +199,7 @@ exit 23
     ($output | Out-String) | Should -Match 'npx is required'
   }
 
-  It 'the <_>.cmd launcher dispatches arguments and the pinned release through its PowerShell twin' -ForEach @('idd-activation', 'idd-effective-config') -Skip:($env:OS -ne 'Windows_NT') {
+  It 'the <_>.cmd launcher dispatches arguments and the pinned release through its PowerShell twin' -ForEach @('idd-activation', 'idd-effective-config', 'idd-onboard') -Skip:($env:OS -ne 'Windows_NT') {
     $helper = $_
     $stageDir = Join-Path ([IO.Path]::GetTempPath()) ('idd-cmd-args-' + [guid]::NewGuid().ToString('N'))
     $fakeDir = Join-Path $stageDir 'bin'

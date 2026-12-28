@@ -1,0 +1,24 @@
+#!/usr/bin/env pwsh
+# Windows twin of executable_idd-onboard (POSIX sh): exposes the upstream
+# `idd-onboard` CLI of kurone-kito/idd-skill v0.21.0, which the user-global IDD
+# entry text calls (roadmap #781). It runs commit
+# b14123a12aef46366d59e7569b222c89170efbbf from its codeload tarball through
+# npx, in the same form as idd-activation.ps1 next to it.
+#
+# The upstream CLI exits 0 with no output on a Node.js below its engines
+# floor, and a bare `& npx` leaves $LASTEXITCODE unset when npx is missing,
+# which would report success. So check for npx and that floor first, and
+# exit 1 with a message instead.
+#
+# Usage: idd-onboard --distribution <inspect|prepare|bind> --session-id <id>
+if (-not (Get-Command npx -ErrorAction SilentlyContinue)) {
+  [Console]::Error.WriteLine('idd-onboard: npx is required (Node.js 22.23.5+, 24.2.0+, or 26+)')
+  exit 1
+}
+& node -e "const [a, b, c] = process.versions.node.split('.').map(Number); process.exit((a === 22 && (b > 23 || (b === 23 && c >= 5))) || (a === 24 && b >= 2) || a >= 26 ? 0 : 1);" 2>$null
+if ($LASTEXITCODE -ne 0) {
+  [Console]::Error.WriteLine('idd-onboard: needs Node.js 22.23.5+, 24.2.0+, or 26+')
+  exit 1
+}
+& npx --yes --package 'https://codeload.github.com/kurone-kito/idd-skill/tar.gz/b14123a12aef46366d59e7569b222c89170efbbf' idd-onboard @args
+exit $LASTEXITCODE

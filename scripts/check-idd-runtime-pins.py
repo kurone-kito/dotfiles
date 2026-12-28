@@ -52,7 +52,7 @@ REMOVED_PAYLOAD = 'dot_local/share/idd-skill/'
 EXPECTED_WRAPPERS = frozenset(
   WRAPPER_PREFIX + name + suffix
   for name in ('activation', 'critique-telemetry', 'critique-telemetry-report',
-               'effective-config')
+               'effective-config', 'onboard')
   for suffix in ('', '.cmd', '.ps1'))
 
 SEMVER = re.compile(r'^[0-9]+\.[0-9]+\.[0-9]+$')
