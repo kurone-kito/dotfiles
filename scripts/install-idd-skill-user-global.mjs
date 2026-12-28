@@ -1,0 +1,311 @@
+#!/usr/bin/env node
+// Install the pinned idd-skill user-global payload into the current home.
+//
+// The upstream installer owns the data root, `receipt.json` and the skill
+// dispatch files on each machine, and chezmoi manages none of them (roadmap
+// #781, and "Receipt ownership on chezmoi-managed homes" in the upstream
+// docs/user-global-install.md). `chezmoi apply` runs this script when the pin
+// in .github/idd/user-global-source.json changes. Both platform wrappers,
+// home/run_onchange_after_95-install-idd-skill.{sh,ps1}.tmpl, call it, so the
+// logic exists once.
+//
+// Steps:
+//   1. Clone the pinned tag into a temporary directory, and check the tag
+//      object, the commit and the package version against the pin.
+//   2. Move aside what an earlier chezmoi source deployed and the installer
+//      would refuse or leave unrecorded. Nothing is deleted.
+//   3. Run the installer and `--distribution prepare` from the clone.
+//   4. Check with `--distribution inspect` that a session can bind.
+//
+// It never binds a session. The managed blocks in ~/.claude/CLAUDE.md and
+// ~/.codex/AGENTS.md stay rendered by chezmoi: they equal what the installer
+// would write, so it keeps them and does not record them.
+//
+// Usage: node scripts/install-idd-skill-user-global.mjs [--dry-run]
+//   --dry-run         print the paths that would move aside; change nothing
+//   --source <repo>   clone from this URL or path instead of GitHub (tests)
+//   --pin <file>      read this pin record instead of the repository's (tests)
+import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import {
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+} from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { parseArgs } from 'node:util';
+
+const HARNESSES = 'claude,codex';
+const NODE_FLOOR = '22.23.5+, 24.2.0+, or 26+';
+const DATA_ROOT = ['.local', 'share', 'idd-skill'];
+const SKILL_DIRS = ['.claude', '.agents'].flatMap((root) =>
+  ['issue-authoring', 'idd-spec-audit'].map((name) => [root, 'skills', name]),
+);
+// chezmoi renders these, so a receipt that records one belongs to an install
+// from before that, and the installer refuses the file as user-edited.
+const CHEZMOI_ENTRIES = [
+  ['.claude', 'CLAUDE.md'],
+  ['.codex', 'AGENTS.md'],
+];
+
+class Stop extends Error {}
+
+/** The same clauses as the launchers' probe (tests/bash/fixtures/idd-node-floor.tsv). */
+export function meetsNodeFloor(version) {
+  const [a, b, c] = version.split('.').map(Number);
+  return (
+    (a === 22 && (b > 23 || (b === 23 && c >= 5))) ||
+    (a === 24 && b >= 2) ||
+    a >= 26
+  );
+}
+
+function stat(path) {
+  return lstatSync(path, { throwIfNoEntry: false });
+}
+
+/** Refuse a link on the way from the home directory down to `parts`. */
+function refuseLinks(home, parts) {
+  let path = home;
+  for (const part of parts) {
+    path = join(path, part);
+    if (stat(path)?.isSymbolicLink()) {
+      throw new Stop(`${path} is a link; replace it with a real directory`);
+    }
+  }
+}
+
+function filesUnder(dir) {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const path = join(dir, entry.name);
+    return entry.isDirectory() ? filesUnder(path) : [{ path, entry }];
+  });
+}
+
+/** The receipt's entries by path, or null when the installer cannot build on it. */
+function usableReceipt(home, dataRoot) {
+  let entries;
+  try {
+    ({ entries } = JSON.parse(
+      readFileSync(join(dataRoot, 'receipt.json'), 'utf8'),
+    ));
+  } catch {
+    return null;
+  }
+  if (!Array.isArray(entries)) return null;
+  const byPath = new Map(entries.map((entry) => [entry?.path, entry]));
+  if (byPath.get(join(dataRoot, 'current'))?.kind !== 'link') return null;
+  if (CHEZMOI_ENTRIES.some((parts) => byPath.has(join(home, ...parts)))) {
+    return null;
+  }
+  return byPath;
+}
+
+/**
+ * The directories to move aside, as path parts below the home directory.
+ *
+ * The data root moves when it has no receipt the installer can build on. A
+ * skill directory moves unless the receipt lists every file in it with the
+ * bytes it has now.
+ */
+export function planMoves(home) {
+  const dataRoot = join(home, ...DATA_ROOT);
+  for (const parts of [DATA_ROOT, ...SKILL_DIRS]) refuseLinks(home, parts);
+  const receipt = usableReceipt(home, dataRoot);
+  const moves = stat(dataRoot) && !receipt ? [DATA_ROOT] : [];
+  for (const parts of SKILL_DIRS) {
+    const dir = join(home, ...parts);
+    const found = stat(dir);
+    if (!found) continue;
+    const owned =
+      receipt !== null &&
+      found.isDirectory() &&
+      filesUnder(dir).every(
+        ({ path, entry }) =>
+          entry.isFile() &&
+          receipt.get(path)?.sha256 ===
+            createHash('sha256').update(readFileSync(path)).digest('hex'),
+      );
+    if (!owned) moves.push(parts);
+  }
+  return moves;
+}
+
+/** Rename each directory into `aside`, and return a function that undoes it. */
+function moveAside(home, moves, aside) {
+  const done = [];
+  const undo = () => {
+    for (const [from, to] of done.splice(0).reverse()) {
+      if (stat(from)) {
+        console.error(`idd-skill: ${from} exists again; its old copy stays at ${to}`);
+      } else {
+        renameSync(to, from);
+        console.error(`idd-skill: moved back ${from}`);
+      }
+    }
+  };
+  try {
+    for (const parts of moves) {
+      const from = join(home, ...parts);
+      const to = join(aside, ...parts);
+      mkdirSync(dirname(to), { recursive: true, mode: 0o700 });
+      renameSync(from, to);
+      done.push([from, to]);
+      console.log(`idd-skill: moved aside ${from} -> ${to}`);
+    }
+  } catch (error) {
+    undo();
+    throw error;
+  }
+  return undo;
+}
+
+function run(command, args, options) {
+  const result = spawnSync(command, args, {
+    encoding: 'utf8',
+    maxBuffer: 64 * 1024 * 1024,
+    ...options,
+  });
+  if (result.error) throw new Stop(`cannot run ${command}: ${result.error.message}`);
+  return result;
+}
+
+function runOrStop(label, command, args, options) {
+  const { status, stdout, stderr } = run(command, args, options);
+  if (status !== 0) {
+    throw new Stop(`${label} failed (exit ${status})\n${stderr || stdout}`.trimEnd());
+  }
+  return stdout.trim();
+}
+
+function clonePinned(pin, source, workDir) {
+  const { release, upstream } = pin;
+  const checkout = join(workDir, 'idd-skill');
+  const env = { ...process.env, GIT_TERMINAL_PROMPT: '0' };
+  // No operator hook runs in the clone, and the files keep the commit's bytes:
+  // prepare refuses a checkout that differs from its commit.
+  const config = [
+    `core.hooksPath=${join(workDir, 'no-hooks')}`,
+    'core.autocrlf=false',
+    'advice.detachedHead=false',
+  ].flatMap((value) => ['-c', value]);
+  runOrStop('git clone', 'git', [
+    ...['clone', '--quiet', '--depth', '1', ...config],
+    ...['--branch', upstream.tag, '--', source, checkout],
+  ], { env });
+  const parse = (rev) =>
+    runOrStop('git rev-parse', 'git', ['-C', checkout, 'rev-parse', '--verify', rev], { env });
+  const { version } = JSON.parse(readFileSync(join(checkout, 'package.json'), 'utf8'));
+  for (const [name, actual, expected] of [
+    ['tag object', parse(`refs/tags/${upstream.tag}`), upstream.tagObject],
+    ['tag commit', parse(`refs/tags/${upstream.tag}^{commit}`), upstream.commit],
+    ['checkout', parse('HEAD'), upstream.commit],
+    ['package version', version, release],
+  ]) {
+    if (actual !== expected) {
+      throw new Stop(`the ${name} is ${actual}, but the pin says ${expected}`);
+    }
+  }
+  return checkout;
+}
+
+function resolveHome() {
+  const home = process.env.HOME || homedir();
+  if (!isAbsolute(home) || resolve(home) === resolve(sep)) {
+    throw new Stop(`HOME is not a usable directory: "${home}"`);
+  }
+  const dataHome = process.env.XDG_DATA_HOME;
+  // The Claude Code entry that chezmoi renders imports the default data root.
+  if (dataHome && isAbsolute(dataHome) && relative(join(home, '.local', 'share'), dataHome)) {
+    throw new Stop(
+      `XDG_DATA_HOME is ${dataHome}, but this setup supports only ${join(home, '.local', 'share')}`,
+    );
+  }
+  return resolve(home);
+}
+
+function main() {
+  const { values } = parseArgs({
+    options: {
+      'dry-run': { type: 'boolean', default: false },
+      source: { type: 'string', default: 'https://github.com/kurone-kito/idd-skill.git' },
+      pin: {
+        type: 'string',
+        default: join(
+          dirname(fileURLToPath(import.meta.url)),
+          ...['..', '.github', 'idd', 'user-global-source.json'],
+        ),
+      },
+    },
+  });
+  if (!meetsNodeFloor(process.versions.node)) {
+    throw new Stop(`needs Node.js ${NODE_FLOOR} (found: v${process.versions.node})`);
+  }
+  const pin = JSON.parse(readFileSync(values.pin, 'utf8'));
+  const home = resolveHome();
+  const moves = planMoves(home);
+  if (values['dry-run']) {
+    for (const parts of moves) console.log(`would move aside ${join(home, ...parts)}`);
+    console.log(`would install idd-skill ${pin.release} (${pin.upstream.commit})`);
+    return;
+  }
+
+  const workDir = mkdtempSync(join(tmpdir(), 'idd-skill-install-'));
+  try {
+    // The network step comes first, so an offline run moves nothing.
+    const checkout = clonePinned(pin, values.source, workDir);
+    const stamp = new Date().toISOString().replace(/[-:]|\.\d+/g, '');
+    const aside = join(home, '.local', 'state', 'dotfiles', 'idd-skill-aside', `${stamp}-${process.pid}`);
+    const undo = moveAside(home, moves, aside);
+
+    // The installer refuses to create these parents.
+    for (const parts of [['.local', 'share'], ['.claude'], ['.agents']]) {
+      mkdirSync(join(home, ...parts), { recursive: true });
+    }
+    const session = `dotfiles-chezmoi-${pin.upstream.commit.slice(0, 8)}`;
+    // Outside a Git repository, so no repository's own pin takes part.
+    const options = { cwd: workDir, env: { ...process.env, HOME: home } };
+    const onboard = [join(checkout, 'scripts', 'idd-onboard.mjs')];
+    try {
+      runOrStop('the idd-skill installer', process.execPath, [
+        ...onboard,
+        ...['--install-user-global', '--harness', HARNESSES],
+      ], options);
+    } catch (error) {
+      undo();
+      throw error;
+    }
+    const distribution = [...onboard, '--session-id', session, '--distribution'];
+    runOrStop('idd-skill prepare', process.execPath, [
+      ...distribution,
+      ...['prepare', '--source', checkout, '--allow-root', checkout],
+    ], options);
+    const { verdict, recovery } = JSON.parse(
+      runOrStop('idd-skill inspect', process.execPath, [...distribution, 'inspect'], options),
+    );
+    if (verdict !== 'coherent-candidate') {
+      throw new Stop(`the installed payload is not ready to bind: verdict ${verdict}, recovery ${recovery}`);
+    }
+    console.log(`idd-skill: installed ${pin.release} (${pin.upstream.commit})`);
+  } finally {
+    rmSync(workDir, { recursive: true, force: true, maxRetries: 3 });
+  }
+}
+
+// import.meta.url is a real path, and the chezmoi source directory may be a link.
+if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  try {
+    main();
+  } catch (error) {
+    if (!(error instanceof Stop)) throw error;
+    console.error(`idd-skill: ${error.message}`);
+    process.exitCode = 1;
+  }
+}

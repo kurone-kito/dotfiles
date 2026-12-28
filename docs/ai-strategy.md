@@ -62,9 +62,20 @@ the managed block, so uninstalling the payload leaves them behind. The Grok
 render has only the managed block. The installer also writes
 OpenCode's `opencode.json` instructions when OpenCode is
 selected, which is its default, and for extended OpenCode users that loads the
-entry twice. This setup does not run the installer against the live home. Only
-an isolated staging run of the installer should pass `--harness claude,codex`,
-which leaves `opencode.json` unwritten.
+entry twice. This setup therefore passes `--harness claude,codex`, which leaves
+`opencode.json` unwritten.
+
+**IDD payload**: the upstream installer owns `~/.local/share/idd-skill`, its
+`receipt.json`, and the `issue-authoring` and `idd-spec-audit` skill directories
+under `~/.claude/skills` and `~/.agents/skills`. Chezmoi manages none of them.
+When the pin in `.github/idd/user-global-source.json` changes, `chezmoi apply`
+runs `scripts/install-idd-skill-user-global.mjs` against the live home (owner
+decision 3 on roadmap #781). The managed blocks above stay in the chezmoi
+templates: they equal what the installer would write, so it keeps them and does
+not record them. The script moves copies that an earlier chezmoi source deployed
+to `~/.local/state/dotfiles/idd-skill-aside/` and deletes nothing. It never
+binds a session. When activation reports `binding-required`, the agent runs
+`idd-onboard --distribution bind`, which this setup deploys to `~/.local/bin`.
 
 **Precedence rule**: project-level instructions always take
 precedence over the user-global file. Each shared-template body opens

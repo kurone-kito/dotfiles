@@ -27,9 +27,8 @@ and the upstream template without surprises.
 
 **Current pinned upstream commit**: `b14123a12aef46366d59e7569b222c89170efbbf`
 (tag `v0.21.0`, annotated tag object `3e97a08108f705a137e10a576831df35da467493`).
-It replaces v0.20.0 (`45b3a9b2`). The move changes pinned references only and
-installs no payload. Issues #784 and #787 plan the scripts that run the
-installer on each machine.
+It replaces v0.20.0 (`45b3a9b2`). `chezmoi apply` installs the pinned payload
+on each machine with `scripts/install-idd-skill-user-global.mjs`.
 
 **Previous pinned upstream commit**: `45b3a9b2b9a339df949176f0cd65430f7c57e98b`
 (tag `v0.20.0`, annotated tag object `6d209137ee95f62656a760a3437033d325a9a6f1`),
@@ -386,21 +385,21 @@ the maintainer.
 
 ## Issue-Authoring Companion
 
-- **Status**: `vendored` at `home/dot_claude/skills/issue-authoring/`,
-  deployed to a user's `.claude/skills/` by chezmoi.
+- **Status**: installed on each machine by the upstream installer, which
+  `chezmoi apply` runs for the pinned release (#784). This repository holds no
+  copy.
 - **`issueAuthoring.maxClarificationRounds`**: `3` (distributed
   default).
 
 The companion drafts IDD-ready issues and roadmaps before the normal
 Discover loop starts. See its
-[bundled contract](../home/dot_claude/skills/issue-authoring/references/contract.md)
+[bundled contract](https://github.com/kurone-kito/idd-skill/blob/b14123a12aef46366d59e7569b222c89170efbbf/skills/issue-authoring/references/contract.md)
 for the readiness buckets, output chooser, and approval boundary.
 
 ## Spec-Audit Companion
 
-- **Status**: `vendored` at `home/dot_claude/skills/idd-spec-audit/`,
-  deployed to a user's `.claude/skills/` by chezmoi, adopted
-  during the `v0.11.0` re-import (roadmap #419, track #423). Upstream
+- **Status**: installed in the same way as the issue-authoring companion,
+  adopted during the `v0.11.0` re-import (roadmap #419, track #423). Upstream
   graduated this companion the same way `issue-authoring` was
   distributed, in the `v0.10.0` round.
 
@@ -414,7 +413,7 @@ cover. It never edits a file or mutates an issue; findings
 route back through the normal issue-authoring flow (or this
 installation's manual issue-filing process when that companion is not
 installed). See its
-[SKILL.md](../home/dot_claude/skills/idd-spec-audit/SKILL.md) for the five rule
+[SKILL.md](https://github.com/kurone-kito/idd-skill/blob/b14123a12aef46366d59e7569b222c89170efbbf/skills/idd-spec-audit/SKILL.md) for the five rule
 sets and execution model.
 
 ## Issue Scope

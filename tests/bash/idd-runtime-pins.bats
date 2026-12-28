@@ -28,13 +28,10 @@ setup() {
 
   mkdir -p "$SRC/.github/idd" "$SRC/home/.chezmoitemplates" "$SRC/home/dot_local/bin" \
     "$SRC/home/dot_claude" "$SRC/home/dot_codex" "$SRC/home/dot_config/opencode" \
-    "$SRC/home/dot_copilot" "$SRC/home/dot_gemini" "$SRC/home/dot_grok" \
-    "$SRC/home/dot_agents"
+    "$SRC/home/dot_copilot" "$SRC/home/dot_gemini" "$SRC/home/dot_grok"
   cp "$REPO_ROOT/.github/idd/config.json" "$INVENTORY" "$SRC/.github/idd/"
   cp "$REPO_ROOT/home/.chezmoitemplates/idd-user-global-entry" "$SRC/home/.chezmoitemplates/"
   cp "$REPO_ROOT/home/dot_local/bin/"executable_idd-* "$SRC/home/dot_local/bin/"
-  cp -R "$REPO_ROOT/home/dot_claude/skills" "$SRC/home/dot_claude/"
-  cp -R "$REPO_ROOT/home/dot_agents/skills" "$SRC/home/dot_agents/"
   cp "$REPO_ROOT/home/dot_claude/CLAUDE.md.tmpl" "$SRC/home/dot_claude/"
   cp "$REPO_ROOT/home/dot_codex/AGENTS.md.tmpl" "$SRC/home/dot_codex/"
   cp "$REPO_ROOT/home/dot_config/opencode/AGENTS.md.tmpl" "$SRC/home/dot_config/opencode/"

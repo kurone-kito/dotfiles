@@ -1,0 +1,23 @@
+#!/bin/bash
+# chezmoi run_onchange_after script: install the pinned idd-skill user-global
+# payload with the upstream installer (#784). Re-runs when the pin changes.
+{{ $upstream := (include "../.github/idd/user-global-source.json" | fromJson).upstream -}}
+# idd-skill pin: {{ $upstream.tag }} {{ $upstream.tagObject }} {{ $upstream.commit }}
+#
+# It sorts after the other numbered scripts because it needs the network and
+# exits non-zero on failure, which stops the rest of the apply. chezmoi then
+# runs it again on the next apply.
+set -euo pipefail
+
+# See run_after_99-secret-status-summary.sh.tmpl for rationale.
+exec </dev/null
+
+# The mise install (50) may have added Node.js during this same apply, before
+# any shell put it on PATH.
+node="$(mise which node 2>/dev/null || command -v node || true)"
+if [ -z "$node" ]; then
+  echo "idd-skill: Node.js is required to install the user-global payload." >&2
+  exit 1
+fi
+
+exec "$node" {{ joinPath .chezmoi.sourceDir ".." "scripts" "install-idd-skill-user-global.mjs" | replace "'" "'\\''" | printf "'%s'" }}
