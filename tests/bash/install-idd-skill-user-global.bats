@@ -350,3 +350,34 @@ render_wrapper() {
   assert_line "# idd-skill pin: $(jq -r '.upstream | "\(.tag) \(.tagObject) \(.commit)"' "$PIN")"
   assert_line "& \$node '$BATS_TEST_TMPDIR/it''s here/scripts/install-idd-skill-user-global.mjs'"
 }
+
+@test "chezmoi apply installs once per pin and leaves its own entry files alone" {
+  # A source with only the files this route needs, so that no other run script
+  # of the repository can run.
+  local source="$BATS_TEST_TMPDIR/source" file
+  mkdir -p "$source/scripts" "$source/.github/idd" "$source/home/dot_claude" "$source/home/dot_codex"
+  echo home > "$source/.chezmoiroot"
+  cp "$INSTALL" "$source/scripts/"
+  cp "$PIN" "$source/.github/idd/"
+  cp -R "$REPO_ROOT/home/.chezmoitemplates" "$source/home/"
+  cp "$REPO_ROOT/home/run_onchange_after_95-install-idd-skill.sh.tmpl" "$source/home/"
+  cp "$REPO_ROOT/home/dot_claude/CLAUDE.md.tmpl" "$source/home/dot_claude/"
+  cp "$REPO_ROOT/home/dot_codex/AGENTS.md.tmpl" "$source/home/dot_codex/"
+  put "$HOME/.claude/skills/issue-authoring/SKILL.md" copy
+  echo '{ "data": {} }' > "$BATS_TEST_TMPDIR/config.json"
+  local apply=(chezmoi apply --no-tty --config "$BATS_TEST_TMPDIR/config.json" --config-format json
+    --persistent-state "$BATS_TEST_TMPDIR/state.boltdb" --cache "$BATS_TEST_TMPDIR/cache"
+    --source "$source" --destination "$HOME")
+
+  run "${apply[@]}"
+  assert_success
+  assert_output --partial 'moved aside'
+  assert_output --partial "idd-skill: installed $(jq -r .release "$PIN")"
+
+  # The second apply neither runs the installer nor finds a file it must ask about.
+  run "${apply[@]}"
+  assert_success
+  assert_output ''
+  run "${apply[@]/#apply/verify}"
+  assert_success
+}
