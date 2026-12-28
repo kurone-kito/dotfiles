@@ -1,9 +1,9 @@
 #!/usr/bin/env pwsh
 # Windows twin of executable_idd-activation (POSIX sh): exposes the
-# upstream `idd-activation` helper of kurone-kito/idd-skill v0.20.0 for the
+# upstream `idd-activation` helper of kurone-kito/idd-skill v0.21.0 for the
 # user-global IDD payload (dotfiles issue #676; originally introduced by #646
 # under roadmap #643). It runs commit
-# 45b3a9b2b9a339df949176f0cd65430f7c57e98b from its codeload
+# b14123a12aef46366d59e7569b222c89170efbbf from its codeload
 # tarball through npx, which caches the package itself; nothing is
 # installed globally.
 #
@@ -22,5 +22,5 @@ if ($LASTEXITCODE -ne 0) {
   [Console]::Error.WriteLine('idd-activation: needs Node.js 22.23.5+, 24.2.0+, or 26+')
   exit 1
 }
-& npx --yes --package 'https://codeload.github.com/kurone-kito/idd-skill/tar.gz/45b3a9b2b9a339df949176f0cd65430f7c57e98b' idd-activation @args
+& npx --yes --package 'https://codeload.github.com/kurone-kito/idd-skill/tar.gz/b14123a12aef46366d59e7569b222c89170efbbf' idd-activation @args
 exit $LASTEXITCODE

@@ -14,7 +14,7 @@ BeforeDiscovery {
 BeforeAll {
   $script:BinDir = Join-Path $PSScriptRoot '../../home/dot_local/bin'
   $script:PwshExe = (Get-Process -Id $PID).Path
-  $script:UpstreamCommit = '45b3a9b2b9a339df949176f0cd65430f7c57e98b'
+  $script:UpstreamCommit = 'b14123a12aef46366d59e7569b222c89170efbbf'
   # The twins for the run phase. The BeforeDiscovery list is not a reliable run-time value.
   $script:Twins = @('executable_idd-activation.ps1', 'executable_idd-effective-config.ps1')
   # The Node.js floor witnesses: kind<TAB>version<TAB>clause, comment lines start with #.
@@ -30,7 +30,7 @@ BeforeAll {
 }
 
 Describe 'user-global IDD activation helper twins' {
-  It '<_> invokes the v0.20.0 release commit' -ForEach $script:Twins {
+  It '<_> invokes the v0.21.0 release commit' -ForEach $script:Twins {
     $helper = ($_ -replace '^executable_', '') -replace '\.ps1$', ''
     $wrapper = Join-Path $script:BinDir $_
     $invocationLines = @(Get-Content -LiteralPath $wrapper | Where-Object { $_ -match '^& npx --yes --package ' })
