@@ -22,6 +22,8 @@ setup() {
 
   export HOME="$BATS_TEST_TMPDIR/home"
   unset XDG_DATA_HOME XDG_CONFIG_HOME CODEX_HOME
+  unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_PREFIX
+  unset GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_NAMESPACE
   DATA_ROOT="$HOME/.local/share/idd-skill"
   ASIDE="$HOME/.local/state/dotfiles/idd-skill-aside"
   mkdir -p "$HOME"
@@ -43,6 +45,9 @@ if (args.includes('--install-user-global') && process.env.FAKE_REFUSE) {
   process.exit(1);
 }
 if (args.includes('prepare') && process.env.FAKE_PREPARE_FAILS) process.exit(1);
+if (args.includes('prepare') && process.env.FAKE_PREPARE_HANGS) {
+  await new Promise((done) => setTimeout(done, 60_000));
+}
 if (args.includes('--install-user-global')) mkdirSync(`${root}/9.9.9`, { recursive: true });
 if (args.includes('inspect')) {
   const verdict = process.env.FAKE_VERDICT ?? 'coherent-candidate';
@@ -266,6 +271,52 @@ move_failing_with() {
   [ "$(ls "$DATA_ROOT")" = 0.18.0 ]
   run cat "$HOME/calls"
   refute_output --partial '--install-user-global'
+}
+
+@test "a signal during prepare puts the old payload back and deletes the clone" {
+  make_upstream
+  put "$DATA_ROOT/0.18.0/payload" payload
+  mkdir "$BATS_TEST_TMPDIR/tmp"
+  TMPDIR="$BATS_TEST_TMPDIR/tmp" FAKE_PREPARE_HANGS=1 \
+    node "$INSTALL" --source "file://$UPSTREAM" --pin "$FAKE_PIN" 2> "$BATS_TEST_TMPDIR/stderr" 3>&- &
+  local pid=$! tries=0 status=0
+  until [ -e "$HOME/calls" ] || [ "$tries" -ge 100 ]; do
+    sleep 0.1
+    tries=$((tries + 1))
+  done
+  [ ! -e "$DATA_ROOT" ]
+  kill -TERM "$pid"
+  wait "$pid" || status=$?
+  [ "$status" -eq 1 ]
+  assert_file_contains "$BATS_TEST_TMPDIR/stderr" 'prepare was interrupted (SIGTERM)'
+  [ "$(cat "$DATA_ROOT/0.18.0/payload")" = payload ]
+  [ -z "$(ls -A "$BATS_TEST_TMPDIR/tmp")" ]
+}
+
+@test "a clone that cannot be deleted does not change the result" {
+  make_upstream
+  cat > "$BATS_TEST_TMPDIR/busy.mjs" <<'JS'
+import fs from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
+fs.rmSync = (path) => {
+  throw Object.assign(new Error(`busy ${path}`), { code: 'EBUSY', syscall: 'rm' });
+};
+syncBuiltinESMExports();
+JS
+  run --separate-stderr node --import "file://$BATS_TEST_TMPDIR/busy.mjs" "$INSTALL" \
+    --source "file://$UPSTREAM" --pin "$FAKE_PIN"
+  assert_success
+  assert_output --partial 'installed 9.9.9'
+  assert_stderr --partial 'by hand (busy '
+}
+
+@test "a home directory that is a link is refused before the clone" {
+  make_upstream
+  ln -s "$HOME" "$BATS_TEST_TMPDIR/linked-home"
+  HOME="$BATS_TEST_TMPDIR/linked-home" run_install
+  assert_failure 1
+  assert_stderr --partial 'linked-home is a link'
+  [ ! -e "$HOME/calls" ]
 }
 
 @test "a parent directory that cannot be created puts the old payload back" {

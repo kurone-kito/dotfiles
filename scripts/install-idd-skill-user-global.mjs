@@ -29,7 +29,7 @@
 //                     every session then has to bind again
 //   --source <repo>   clone from this URL or path instead of GitHub (tests)
 //   --pin <file>      read this pin record instead of the repository's (tests)
-import { spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
   cpSync,
@@ -229,25 +229,45 @@ function childEnv(extra) {
   return env;
 }
 
-function run(command, args, options) {
-  const result = spawnSync(command, args, {
-    encoding: 'utf8',
-    maxBuffer: 64 * 1024 * 1024,
-    ...options,
-  });
-  if (result.error) throw new Stop(`cannot run ${command}: ${result.error.message}`);
-  return result;
+// A signal ends the running child and becomes an ordinary failure, so that the
+// moved copies go back and the clone is deleted before the script ends.
+let child = null;
+let interrupted = null;
+function catchSignals() {
+  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
+    process.on(signal, () => {
+      interrupted = signal;
+      child?.kill(signal);
+    });
+  }
 }
 
-function runOrStop(label, command, args, options) {
-  const { status, stdout, stderr } = run(command, args, options);
+function run(command, args, options) {
+  return new Promise((done, fail) => {
+    const output = { stdout: '', stderr: '' };
+    child = spawn(command, args, { stdio: ['ignore', 'pipe', 'pipe'], ...options });
+    for (const name of ['stdout', 'stderr']) {
+      child[name].setEncoding('utf8').on('data', (text) => {
+        output[name] += text;
+      });
+    }
+    child.on('error', (error) => fail(new Stop(`cannot run ${command}: ${error.message}`)));
+    child.on('close', (status) => done({ status, ...output }));
+  }).finally(() => {
+    child = null;
+  });
+}
+
+async function runOrStop(label, command, args, options) {
+  const { status, stdout, stderr } = await run(command, args, options);
+  if (interrupted) throw new Stop(`${label} was interrupted (${interrupted})`);
   if (status !== 0) {
     throw new Stop(`${label} failed (exit ${status})\n${stderr || stdout}`.trimEnd());
   }
   return stdout.trim();
 }
 
-function clonePinned(pin, source, workDir) {
+async function clonePinned(pin, source, workDir) {
   const { release, upstream } = pin;
   const checkout = join(workDir, 'idd-skill');
   const env = childEnv({ GIT_TERMINAL_PROMPT: '0' });
@@ -261,7 +281,7 @@ function clonePinned(pin, source, workDir) {
     'core.autocrlf=false',
     'advice.detachedHead=false',
   ].flatMap((value) => ['-c', value]);
-  runOrStop('git clone', 'git', [
+  await runOrStop('git clone', 'git', [
     ...['clone', '--quiet', '--depth', '1', ...config],
     ...['--branch', upstream.tag, '--', source, checkout],
   ], { env });
@@ -269,9 +289,9 @@ function clonePinned(pin, source, workDir) {
     runOrStop('git rev-parse', 'git', ['-C', checkout, 'rev-parse', '--verify', rev], { env });
   const { version } = JSON.parse(readFileSync(join(checkout, 'package.json'), 'utf8'));
   for (const [name, actual, expected] of [
-    ['tag object', parse(`refs/tags/${upstream.tag}`), upstream.tagObject],
-    ['tag commit', parse(`refs/tags/${upstream.tag}^{commit}`), upstream.commit],
-    ['checkout', parse('HEAD'), upstream.commit],
+    ['tag object', await parse(`refs/tags/${upstream.tag}`), upstream.tagObject],
+    ['tag commit', await parse(`refs/tags/${upstream.tag}^{commit}`), upstream.commit],
+    ['checkout', await parse('HEAD'), upstream.commit],
     ['package version', version, release],
   ]) {
     if (actual !== expected) {
@@ -287,6 +307,11 @@ function resolveHome() {
   if (!isAbsolute(home) || resolve(home) === resolve(sep)) {
     throw new Stop(`HOME is not a usable directory: "${home}"`);
   }
+  // The installer refuses a linked home, and chezmoi renders the path as given,
+  // so the real path would not match the managed block.
+  if (stat(home)?.isSymbolicLink()) {
+    throw new Stop(`the home directory ${home} is a link, which the installer does not support`);
+  }
   const dataHome = process.env.XDG_DATA_HOME;
   // The Claude Code entry that chezmoi renders imports the default data root.
   if (dataHome && isAbsolute(dataHome) && relative(join(home, '.local', 'share'), dataHome)) {
@@ -297,7 +322,7 @@ function resolveHome() {
   return resolve(home);
 }
 
-function main() {
+async function main() {
   const { values } = parseArgs({
     options: {
       'dry-run': { type: 'boolean', default: false },
@@ -317,20 +342,23 @@ function main() {
   }
   const pin = JSON.parse(readFileSync(values.pin, 'utf8'));
   const home = resolveHome();
-  const moves = planMoves(home, { fresh: values.fresh });
+  let moves = planMoves(home, { fresh: values.fresh });
   if (values['dry-run']) {
     for (const parts of moves) console.log(`would move aside ${join(home, ...parts)}`);
     console.log(`would install idd-skill ${pin.release} (${pin.upstream.commit})`);
     return;
   }
 
+  catchSignals();
   const workDir = mkdtempSync(join(tmpdir(), 'idd-skill-install-'));
   try {
     // The network step comes first, so an offline run moves nothing.
-    const checkout = clonePinned(pin, values.source, workDir);
+    const checkout = await clonePinned(pin, values.source, workDir);
     const stamp = new Date().toISOString().replace(/[-:]|\.\d+/g, '');
     const aside = join(home, '.local', 'state', 'dotfiles', 'idd-skill-aside', `${stamp}-${process.pid}`);
-    if (moves.length > 0) refuseLock(home);
+    // Another run can have finished during the clone, so plan again.
+    refuseLock(home);
+    moves = planMoves(home, { fresh: values.fresh });
     const undo = moveAside(home, moves, aside);
 
     const session = `dotfiles-chezmoi-${pin.upstream.commit.slice(0, 8)}`;
@@ -345,16 +373,16 @@ function main() {
         mkdirSync(join(home, ...parts), { recursive: true });
       }
       // Prepare comes first: when it fails, an installed payload is untouched.
-      runOrStop('idd-skill prepare', process.execPath, [
+      await runOrStop('idd-skill prepare', process.execPath, [
         ...distribution,
         ...['prepare', '--source', checkout, '--allow-root', checkout],
       ], options);
-      runOrStop('the idd-skill installer', process.execPath, [
+      await runOrStop('the idd-skill installer', process.execPath, [
         ...onboard,
         ...['--install-user-global', '--harness', HARNESSES],
       ], options);
       const { verdict, recovery } = JSON.parse(
-        runOrStop('idd-skill inspect', process.execPath, [...distribution, 'inspect'], options),
+        await runOrStop('idd-skill inspect', process.execPath, [...distribution, 'inspect'], options),
       );
       if (verdict !== 'coherent-candidate') {
         throw new Stop(`the installed payload is not ready to bind: verdict ${verdict}, recovery ${recovery}`);
@@ -370,14 +398,18 @@ function main() {
     }
     console.log(`idd-skill: installed ${pin.release} (${pin.upstream.commit})`);
   } finally {
-    rmSync(workDir, { recursive: true, force: true, maxRetries: 3 });
+    try {
+      rmSync(workDir, { recursive: true, force: true, maxRetries: 3 });
+    } catch (error) {
+      console.error(`idd-skill: delete ${workDir} by hand (${error.message})`);
+    }
   }
 }
 
 // import.meta.url is a real path, and the chezmoi source directory may be a link.
 if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
-    main();
+    await main();
   } catch (error) {
     // A file system error names its call and path; only a defect needs a trace.
     if (!(error instanceof Stop) && !error.syscall) throw error;
