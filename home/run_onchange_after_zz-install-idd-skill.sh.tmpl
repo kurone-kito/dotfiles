@@ -4,9 +4,10 @@
 {{ $upstream := (include "../.github/idd/user-global-source.json" | fromJson).upstream -}}
 # idd-skill pin: {{ $upstream.tag }} {{ $upstream.tagObject }} {{ $upstream.commit }}
 #
-# It sorts after the other numbered scripts because it needs the network and
-# exits non-zero on failure, which stops the rest of the apply. chezmoi then
-# runs it again on the next apply.
+# It needs the network and exits non-zero on failure, which stops the rest of
+# the apply. The zz- prefix sorts it after every other script, named ones
+# included, so a failure skips none of them. chezmoi runs it again on the next
+# apply.
 set -euo pipefail
 
 # See run_after_99-secret-status-summary.sh.tmpl for rationale.
@@ -20,4 +21,5 @@ if [ -z "$node" ]; then
   exit 1
 fi
 
-exec "$node" {{ joinPath .chezmoi.sourceDir ".." "scripts" "install-idd-skill-user-global.mjs" | replace "'" "'\\''" | printf "'%s'" }}
+# chezmoi sets CHEZMOI_SOURCE_DIR, the home/ directory, for its scripts.
+exec "$node" "$CHEZMOI_SOURCE_DIR/../scripts/install-idd-skill-user-global.mjs"

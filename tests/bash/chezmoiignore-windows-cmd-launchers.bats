@@ -68,12 +68,12 @@ _render_ignore() {
 @test "each idd-skill install wrapper runs only on its own platform" {
   run --separate-stderr _render_ignore windows absent
   assert_success
-  assert_line '95-install-idd-skill.sh'
-  refute_line '95-install-idd-skill.ps1'
+  assert_line 'zz-install-idd-skill.sh'
+  refute_line 'zz-install-idd-skill.ps1'
   refute_line '.local/bin/idd-onboard.cmd'
 
   run --separate-stderr _render_ignore linux absent
   assert_success
-  assert_line '95-install-idd-skill.ps1'
-  refute_line '95-install-idd-skill.sh'
+  assert_line 'zz-install-idd-skill.ps1'
+  refute_line 'zz-install-idd-skill.sh'
 }

@@ -317,13 +317,14 @@ aside_dir() {
   cmp "$DATA_ROOT/receipt.json" "$BATS_TEST_TMPDIR/receipt.json"
 }
 
-# Render a wrapper with an empty config, from a source path with a quote in it.
+# Render a wrapper with an empty config, from a source path with a quote, a
+# space and a non-ASCII character in it.
 render_wrapper() {
-  local source="$BATS_TEST_TMPDIR/it's here"
+  local source="$BATS_TEST_TMPDIR/it's あ here"
   mkdir -p "$source/home" "$source/.github/idd"
   cp "$PIN" "$source/.github/idd/"
   echo '{ "data": {} }' > "$BATS_TEST_TMPDIR/config.json"
-  chezmoi execute-template --file "$REPO_ROOT/home/run_onchange_after_95-install-idd-skill.$1.tmpl" \
+  chezmoi execute-template --file "$REPO_ROOT/home/run_onchange_after_zz-install-idd-skill.$1.tmpl" \
     --config "$BATS_TEST_TMPDIR/config.json" --config-format json \
     --source "$source/home" --destination "$HOME"
 }
@@ -339,16 +340,28 @@ render_wrapper() {
   # A mise that manages no Node.js, so the one on PATH answers on every host.
   printf '#!/bin/sh\nexit 1\n' > "$bin/mise"
   chmod +x "$bin/node" "$bin/mise"
-  run env PATH="$bin:/usr/bin:/bin" bash "$BATS_TEST_TMPDIR/wrapper.sh"
+  run env PATH="$bin:/usr/bin:/bin" CHEZMOI_SOURCE_DIR="$BATS_TEST_TMPDIR/it's あ here/home" \
+    bash "$BATS_TEST_TMPDIR/wrapper.sh"
   assert_failure 7
-  assert_output "$BATS_TEST_TMPDIR/it's here/scripts/install-idd-skill-user-global.mjs"
+  assert_output "$BATS_TEST_TMPDIR/it's あ here/home/../scripts/install-idd-skill-user-global.mjs"
 }
 
-@test "the PowerShell wrapper names the same pin and script" {
+@test "the PowerShell wrapper names the same pin and script, and stays ASCII" {
   render_wrapper ps1 > "$BATS_TEST_TMPDIR/wrapper.ps1"
   run cat "$BATS_TEST_TMPDIR/wrapper.ps1"
   assert_line "# idd-skill pin: $(jq -r '.upstream | "\(.tag) \(.tagObject) \(.commit)"' "$PIN")"
-  assert_line "& \$node '$BATS_TEST_TMPDIR/it''s here/scripts/install-idd-skill-user-global.mjs'"
+  assert_line '& $node "$env:CHEZMOI_SOURCE_DIR/../scripts/install-idd-skill-user-global.mjs"'
+  # Windows PowerShell 5.1 would garble any other byte in a script without a BOM.
+  run env LC_ALL=C grep -n '[^ -~]' "$BATS_TEST_TMPDIR/wrapper.ps1"
+  assert_failure 1
+}
+
+@test "both wrappers sort after every other script" {
+  # chezmoi runs the after scripts in the order of their target names, and one
+  # that fails stops the rest.
+  run bash -c 'cd "$1/home" && ls run_*after_* | sed -E "s/^run_(once_|onchange_)?after_//" | LC_ALL=C sort | tail -n 2' _ "$REPO_ROOT"
+  assert_output 'zz-install-idd-skill.ps1.tmpl
+zz-install-idd-skill.sh.tmpl'
 }
 
 @test "chezmoi apply installs once per pin and leaves its own entry files alone" {
@@ -360,7 +373,7 @@ render_wrapper() {
   cp "$INSTALL" "$source/scripts/"
   cp "$PIN" "$source/.github/idd/"
   cp -R "$REPO_ROOT/home/.chezmoitemplates" "$source/home/"
-  cp "$REPO_ROOT/home/run_onchange_after_95-install-idd-skill.sh.tmpl" "$source/home/"
+  cp "$REPO_ROOT/home/run_onchange_after_zz-install-idd-skill.sh.tmpl" "$source/home/"
   cp "$REPO_ROOT/home/dot_claude/CLAUDE.md.tmpl" "$source/home/dot_claude/"
   cp "$REPO_ROOT/home/dot_codex/AGENTS.md.tmpl" "$source/home/dot_codex/"
   put "$HOME/.claude/skills/issue-authoring/SKILL.md" copy

@@ -3,9 +3,10 @@
 {{ $upstream := (include "../.github/idd/user-global-source.json" | fromJson).upstream -}}
 # idd-skill pin: {{ $upstream.tag }} {{ $upstream.tagObject }} {{ $upstream.commit }}
 #
-# It sorts after the other numbered scripts because it needs the network and
-# exits non-zero on failure, which stops the rest of the apply. chezmoi then
-# runs it again on the next apply.
+# It needs the network and exits non-zero on failure, which stops the rest of
+# the apply. The zz- prefix sorts it after every other script, named ones
+# included, so a failure skips none of them. chezmoi runs it again on the next
+# apply.
 
 # The mise install (50) may have added Node.js during this same apply, before
 # any shell put it on PATH.
@@ -22,5 +23,8 @@ if (-not $node) {
   exit 1
 }
 
-& $node {{ joinPath .chezmoi.sourceDir ".." "scripts" "install-idd-skill-user-global.mjs" | replace "'" "''" | printf "'%s'" }}
+# chezmoi sets CHEZMOI_SOURCE_DIR, the home/ directory, for its scripts. The
+# path is not rendered here, because Windows PowerShell 5.1 reads a script
+# without a BOM in the ANSI code page and would garble a non-ASCII one.
+& $node "$env:CHEZMOI_SOURCE_DIR/../scripts/install-idd-skill-user-global.mjs"
 exit $LASTEXITCODE
