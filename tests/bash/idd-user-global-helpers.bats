@@ -223,6 +223,20 @@ floor_message() {
   assert_stderr --partial "needs Node.js $(floor_message) (found: v$old)"
 }
 
+@test "each helper takes HOME from USERPROFILE on Windows only" {
+  local bin="$BATS_TEST_TMPDIR/fake" helper
+  mkdir -p "$bin"
+  printf '#!/bin/sh\nexit 0\n' > "$bin/node"
+  printf '#!/bin/sh\necho "$HOME"\n' > "$bin/npx"
+  chmod +x "$bin/node" "$bin/npx"
+  for helper in idd-activation idd-effective-config idd-onboard; do
+    run env PATH="$bin:/usr/bin:/bin" OS=Windows_NT USERPROFILE='C:\Users\me' sh "$BIN_DIR/executable_$helper"
+    assert_output 'C:\Users\me'
+    run env PATH="$bin:/usr/bin:/bin" OS= USERPROFILE='C:\Users\me' sh "$BIN_DIR/executable_$helper"
+    assert_output "$HOME"
+  done
+}
+
 @test "each helper has a .cmd launcher that dispatches to its .ps1 twin" {
   assert_file_contains "$BIN_DIR/executable_idd-activation.cmd" "$UPSTREAM_COMMIT"
   assert_file_contains "$BIN_DIR/executable_idd-effective-config.cmd" "$UPSTREAM_COMMIT"
