@@ -174,9 +174,13 @@ boundary.
 
 **Profile**: `copilot-advisory`. This was the distributed default through
 v0.20.0. Since v0.21.0 the upstream default is `quiet-window`, and
-`copilot-advisory` and the `advisoryWait` object are deprecated there. They
-keep their behavior at the current pin, and `idd-doctor` warns about them
-without failing.
+`copilot-advisory` and the `advisoryWait` object are deprecated there. Both
+still work at the current pin, and `idd-doctor` warns about them without
+failing. One gate is looser than at v0.20.0: a pull request that only touches
+`docs/` or `tests/`, with no renamed file, no Copilot review, and no pending
+Copilot request, now passes the advisory gate without a Copilot review. No IDD
+setting turns this off; to have Copilot review every head, keep GitHub's
+automatic Copilot review on.
 
 GitHub Copilot is requested after review-fix pushes and before merge
 freshness checks; it provides advisory state only. The repository
