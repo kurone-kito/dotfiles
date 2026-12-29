@@ -14,7 +14,8 @@ $node = $null
 if (Get-Command mise -ErrorAction SilentlyContinue) {
   $node = & mise which node 2>$null
 }
-if (-not $node) {
+# Windows PowerShell 5.1 can garble a non-ASCII path in the output of mise.
+if (-not $node -or -not (Test-Path -LiteralPath $node)) {
   $node = (Get-Command node -CommandType Application -ErrorAction SilentlyContinue |
     Select-Object -First 1).Source
 }
@@ -26,5 +27,8 @@ if (-not $node) {
 # chezmoi sets CHEZMOI_SOURCE_DIR, the home/ directory, for its scripts. The
 # path is not rendered here, because Windows PowerShell 5.1 reads a script
 # without a BOM in the ANSI code page and would garble a non-ASCII one.
+# With Stop, a node that cannot start fails here. Otherwise the script would
+# exit with the status of an earlier command.
+$ErrorActionPreference = 'Stop'
 & $node "$env:CHEZMOI_SOURCE_DIR/../scripts/install-idd-skill-user-global.mjs"
 exit $LASTEXITCODE
