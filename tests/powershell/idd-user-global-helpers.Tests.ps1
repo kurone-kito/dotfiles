@@ -34,7 +34,7 @@ Describe 'user-global IDD activation helper twins' {
   It '<_> invokes the v0.21.0 release commit' -ForEach $script:Twins {
     $helper = ($_ -replace '^executable_', '') -replace '\.ps1$', ''
     $wrapper = Join-Path $script:BinDir $_
-    $invocationLines = @(Get-Content -LiteralPath $wrapper | Where-Object { $_ -match '^& npx --yes --package ' })
+    $invocationLines = @(Get-Content -LiteralPath $wrapper | Where-Object { $_ -match '^\s*& npx --yes --package ' } | ForEach-Object Trim)
     $invocationLines.Count | Should -Be 1
     $expectedInvocation = "& npx --yes --package 'https://codeload.github.com/kurone-kito/idd-skill/tar.gz/$script:UpstreamCommit' $helper @args"
     $invocationLines[0] | Should -BeExactly $expectedInvocation

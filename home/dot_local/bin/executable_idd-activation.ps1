@@ -28,7 +28,11 @@ if ($LASTEXITCODE -ne 0) {
 # session gets its environment back unchanged.
 $callerHome = $env:HOME
 if ($env:OS -eq 'Windows_NT') { $env:HOME = $env:USERPROFILE }
-& npx --yes --package 'https://codeload.github.com/kurone-kito/idd-skill/tar.gz/b14123a12aef46366d59e7569b222c89170efbbf' idd-activation @args
-$status = $LASTEXITCODE
-$env:HOME = $callerHome
+try {
+  & npx --yes --package 'https://codeload.github.com/kurone-kito/idd-skill/tar.gz/b14123a12aef46366d59e7569b222c89170efbbf' idd-activation @args
+  $status = $LASTEXITCODE
+} finally {
+  # Also after Ctrl+C.
+  $env:HOME = $callerHome
+}
 exit $status
