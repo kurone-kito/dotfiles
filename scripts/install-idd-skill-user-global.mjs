@@ -233,13 +233,14 @@ function childEnv(extra) {
 
 // A signal becomes an ordinary failure, so that the moved copies go back and the
 // clone is deleted before the script ends. It ends a running Git. An upstream
-// CLI runs in its own process group and finishes its step first, which takes
-// seconds, because a killed one leaves its lock behind.
+// CLI runs in its own process group and finishes its step first, because a killed
+// one leaves its lock behind. That takes seconds, but minutes on Windows.
 let runningGit = null;
 let interrupted = null;
 function catchSignals() {
   for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
     process.on(signal, () => {
+      if (!interrupted) console.error('idd-skill: stopping after the current step');
       interrupted = signal;
       runningGit?.kill(signal);
     });
@@ -395,6 +396,11 @@ async function main() {
       // The installer refuses to create these parents.
       for (const parts of [['.local', 'share'], ['.claude'], ['.agents']]) {
         mkdirSync(join(home, ...parts), { recursive: true });
+      }
+      // The installer starts PowerShell for its file reads on Windows. One apply
+      // took over 12 minutes there, and a silent one looks hung.
+      if (process.platform === 'win32') {
+        console.log('idd-skill: installing the payload; this can take more than ten minutes on Windows');
       }
       // Prepare comes first: when it fails, an installed payload is untouched.
       await runOrStop('idd-skill prepare', process.execPath, [

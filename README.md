@@ -155,6 +155,9 @@ apply fails in these cases, which the payload does not support:
 - Windows denies directory symbolic links. Turn on Developer Mode or use an
   elevated shell.
 
+On Windows, the first install and each version change can take more than ten
+minutes.
+
 ## Quick start
 
 Initialize from this repository and apply once:
