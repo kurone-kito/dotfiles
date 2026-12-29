@@ -293,6 +293,24 @@ move_failing_with() {
   [ -z "$(ls -A "$BATS_TEST_TMPDIR/tmp")" ]
 }
 
+@test "a host that denies directory links is refused before the clone" {
+  make_upstream
+  put "$DATA_ROOT/0.18.0/payload" payload
+  cat > "$BATS_TEST_TMPDIR/no-links.mjs" <<'JS'
+import fs from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
+fs.symlinkSync = () => {
+  throw Object.assign(new Error('not permitted'), { code: 'EPERM', syscall: 'symlink' });
+};
+syncBuiltinESMExports();
+JS
+  run --separate-stderr node --import "file://$BATS_TEST_TMPDIR/no-links.mjs" "$INSTALL" \
+    --source "file://$BATS_TEST_TMPDIR/absent" --pin "$FAKE_PIN"
+  assert_failure 1
+  assert_stderr --partial 'Developer Mode'
+  [ ! -e "$ASIDE" ]
+}
+
 @test "a clone that cannot be deleted does not change the result" {
   make_upstream
   cat > "$BATS_TEST_TMPDIR/busy.mjs" <<'JS'
@@ -569,7 +587,7 @@ render_wrapper() {
 @test "both wrappers sort after every other script" {
   # chezmoi runs the after scripts in the order of their target names, and one
   # that fails stops the rest.
-  run bash -c 'cd "$1/home" && ls run_*after_* | sed -E "s/^run_(once_|onchange_)?after_//" | LC_ALL=C sort | tail -n 2' _ "$REPO_ROOT"
+  run bash -c 'cd "$1/home" && ls run_*after_* | sed -E "s/^run_([a-z]+_)?after_//" | LC_ALL=C sort | tail -n 2' _ "$REPO_ROOT"
   assert_output 'zz-install-idd-skill.ps1.tmpl
 zz-install-idd-skill.sh.tmpl'
 }

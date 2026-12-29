@@ -41,6 +41,7 @@ import {
   realpathSync,
   renameSync,
   rmSync,
+  symlinkSync,
 } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
@@ -322,6 +323,17 @@ function resolveHome() {
   return resolve(home);
 }
 
+/** The installer publishes `current` as a directory link, which Windows can deny. */
+function checkDirectoryLinks(workDir) {
+  try {
+    symlinkSync(workDir, join(workDir, 'link-check'), 'dir');
+  } catch (error) {
+    throw new Stop(
+      `cannot create a directory symbolic link (${error.message}); on Windows, turn on Developer Mode or run from an elevated shell`,
+    );
+  }
+}
+
 async function main() {
   const { values } = parseArgs({
     options: {
@@ -352,6 +364,7 @@ async function main() {
   catchSignals();
   const workDir = mkdtempSync(join(tmpdir(), 'idd-skill-install-'));
   try {
+    checkDirectoryLinks(workDir);
     // The network step comes first, so an offline run moves nothing.
     const checkout = await clonePinned(pin, values.source, workDir);
     const stamp = new Date().toISOString().replace(/[-:]|\.\d+/g, '');
