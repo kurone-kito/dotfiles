@@ -28,8 +28,11 @@ and the upstream template without surprises.
 **Current pinned upstream commit**: `b14123a12aef46366d59e7569b222c89170efbbf`
 (tag `v0.21.0`, annotated tag object `3e97a08108f705a137e10a576831df35da467493`).
 It replaces v0.20.0 (`45b3a9b2`). The move changes pinned references only and
-installs no payload. Issues #784 and #787 plan the scripts that run the
-installer on each machine.
+installs no payload. On a machine that has only the v0.20.0 payload,
+`idd-activation` therefore reports `not-ready` in this repository, and no
+session can bind, until v0.21.0 is installed and prepared there. Merge the
+install scripts of issues #784 and #787 right after this move, then run
+`chezmoi apply` on each machine.
 
 **Previous pinned upstream commit**: `45b3a9b2b9a339df949176f0cd65430f7c57e98b`
 (tag `v0.20.0`, annotated tag object `6d209137ee95f62656a760a3437033d325a9a6f1`),
