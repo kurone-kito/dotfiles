@@ -21,11 +21,12 @@ if ($LASTEXITCODE -ne 0) {
   exit 1
 }
 # The upstream CLI finds the user-global directories only from HOME or the XDG
-# variables, and native Windows shells set neither. A caller in the same
-# PowerShell session gets its environment back unchanged.
-$homeWasUnset = -not $env:HOME
-if ($homeWasUnset) { $env:HOME = $env:USERPROFILE }
+# variables. Native Windows shells set neither, and chezmoi deploys to
+# USERPROFILE there, whatever HOME says. A caller in the same PowerShell
+# session gets its environment back unchanged.
+$callerHome = $env:HOME
+if ($env:OS -eq 'Windows_NT') { $env:HOME = $env:USERPROFILE }
 & npx --yes --package 'https://codeload.github.com/kurone-kito/idd-skill/tar.gz/b14123a12aef46366d59e7569b222c89170efbbf' idd-onboard @args
 $status = $LASTEXITCODE
-if ($homeWasUnset) { $env:HOME = $null }
+$env:HOME = $callerHome
 exit $status
