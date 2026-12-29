@@ -106,6 +106,10 @@ Describe 'user-global IDD activation helper twins' {
         'exit /b 23'
       ) -join "`r`n"
       Set-Content -LiteralPath (Join-Path $fakeDir 'npx.cmd') -Value $fakeNpx -Encoding ASCII
+      # npm installs these two next to npx.cmd, and neither must run: a shell
+      # script, and an npx.ps1 that loses the arguments of the twin.
+      Set-Content -LiteralPath (Join-Path $fakeDir 'npx') -Value "#!/bin/sh`nexit 97`n" -Encoding ASCII
+      Set-Content -LiteralPath (Join-Path $fakeDir 'npx.ps1') -Value 'exit 98' -Encoding ASCII
       Set-Content -LiteralPath (Join-Path $fakeDir 'node.cmd') -Value '@exit /b 0' -Encoding ASCII
     } else {
       $fakeNpx = @'
@@ -244,6 +248,8 @@ exit 23
       'exit /b 23'
     ) -join "`r`n"
     Set-Content -LiteralPath (Join-Path $fakeDir 'npx.cmd') -Value $fakeNpx -Encoding ASCII
+    # The npx.ps1 that npm installs next to it loses the arguments, so it must not run.
+    Set-Content -LiteralPath (Join-Path $fakeDir 'npx.ps1') -Value 'exit 98' -Encoding ASCII
     # The PowerShell twin probes Node before invoking npx; keep that probe passing.
     Set-Content -LiteralPath (Join-Path $fakeDir 'node.cmd') -Value '@exit /b 0' -Encoding ASCII
     $systemDir = Join-Path $env:SystemRoot 'System32'
