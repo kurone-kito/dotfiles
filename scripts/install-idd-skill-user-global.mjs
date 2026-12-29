@@ -14,9 +14,10 @@
 //      object, the commit and the package version against the pin.
 //   2. Move aside what an earlier chezmoi source deployed and the installer
 //      would refuse or leave unrecorded. Nothing is deleted.
-//   3. Run the installer and `--distribution prepare` from the clone. When the
-//      installer refuses, move the whole old payload aside and run it once more.
-//   4. Check with `--distribution inspect` that a session can bind.
+//   3. Run the installer and `--distribution prepare` from the clone, and check
+//      with `--distribution inspect` that a session can bind.
+//   4. When that fails, move the whole old payload aside and try once more.
+//      When that fails too, put the old payload back.
 //
 // It never binds a session. The managed blocks in ~/.claude/CLAUDE.md and
 // ~/.codex/AGENTS.md stay rendered by chezmoi: they equal what the installer
@@ -164,17 +165,23 @@ export function moveDirectory(from, to, rename = renameSync) {
   }
 }
 
-/** Move each directory into `aside`, and return a function that undoes it. */
+/**
+ * Move each directory into `aside`, and return a function that undoes it. What
+ * a failed install wrote in the meantime moves to `<aside>-failed`.
+ */
 function moveAside(home, moves, aside) {
   const done = [];
+  const move = (from, to) => {
+    mkdirSync(dirname(to), { recursive: true, mode: 0o700 });
+    moveDirectory(from, to);
+  };
   const undo = () => {
-    for (const [from, to] of done.splice(0).reverse()) {
-      if (stat(from)) {
-        console.error(`idd-skill: ${from} exists again; its old copy stays at ${to}`);
-        continue;
-      }
+    for (const parts of done.splice(0).reverse()) {
+      const from = join(home, ...parts);
+      const to = join(aside, ...parts);
       try {
-        moveDirectory(to, from);
+        if (stat(from)) move(from, join(`${aside}-failed`, ...parts));
+        move(to, from);
         console.error(`idd-skill: moved back ${from}`);
       } catch (error) {
         console.error(`idd-skill: cannot move back ${from}; it stays at ${to} (${error.message})`);
@@ -185,9 +192,8 @@ function moveAside(home, moves, aside) {
     for (const parts of moves) {
       const from = join(home, ...parts);
       const to = join(aside, ...parts);
-      mkdirSync(dirname(to), { recursive: true, mode: 0o700 });
-      moveDirectory(from, to);
-      done.push([from, to]);
+      move(from, to);
+      done.push(parts);
       console.log(`idd-skill: moved aside ${from} -> ${to}`);
     }
   } catch (error) {
@@ -304,14 +310,27 @@ function main() {
       mkdirSync(join(home, ...parts), { recursive: true });
     }
     const session = `dotfiles-chezmoi-${pin.upstream.commit.slice(0, 8)}`;
-    // Outside a Git repository, so no repository's own pin takes part.
-    const options = { cwd: workDir, env: { ...process.env, HOME: home } };
+    // Outside a Git repository, so no repository's own pin takes part. Chezmoi
+    // renders ~/.codex/AGENTS.md, so another CODEX_HOME takes no part either.
+    const options = { cwd: workDir, env: { ...process.env, HOME: home, CODEX_HOME: undefined } };
     const onboard = [join(checkout, 'scripts', 'idd-onboard.mjs')];
-    const install = () =>
+    const distribution = [...onboard, '--session-id', session, '--distribution'];
+    const install = () => {
       runOrStop('the idd-skill installer', process.execPath, [
         ...onboard,
         ...['--install-user-global', '--harness', HARNESSES],
       ], options);
+      runOrStop('idd-skill prepare', process.execPath, [
+        ...distribution,
+        ...['prepare', '--source', checkout, '--allow-root', checkout],
+      ], options);
+      const { verdict, recovery } = JSON.parse(
+        runOrStop('idd-skill inspect', process.execPath, [...distribution, 'inspect'], options),
+      );
+      if (verdict !== 'coherent-candidate') {
+        throw new Stop(`the installed payload is not ready to bind: verdict ${verdict}, recovery ${recovery}`);
+      }
+    };
     try {
       install();
     } catch (error) {
@@ -322,24 +341,13 @@ function main() {
       const all = planMoves(home, { fresh: true });
       if (all.length === moves.length) throw error;
       console.error(`idd-skill: ${error.message}\nidd-skill: trying again with the old payload moved aside`);
-      undo = moveAside(home, all, aside);
+      undo = moveAside(home, all, `${aside}-2`);
       try {
         install();
       } catch {
         undo();
         throw error;
       }
-    }
-    const distribution = [...onboard, '--session-id', session, '--distribution'];
-    runOrStop('idd-skill prepare', process.execPath, [
-      ...distribution,
-      ...['prepare', '--source', checkout, '--allow-root', checkout],
-    ], options);
-    const { verdict, recovery } = JSON.parse(
-      runOrStop('idd-skill inspect', process.execPath, [...distribution, 'inspect'], options),
-    );
-    if (verdict !== 'coherent-candidate') {
-      throw new Stop(`the installed payload is not ready to bind: verdict ${verdict}, recovery ${recovery}`);
     }
     console.log(`idd-skill: installed ${pin.release} (${pin.upstream.commit})`);
   } finally {

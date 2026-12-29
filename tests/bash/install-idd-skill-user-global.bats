@@ -33,7 +33,7 @@ make_upstream() {
   mkdir -p "$UPSTREAM/scripts"
   echo '{ "version": "9.9.9", "type": "module" }' > "$UPSTREAM/package.json"
   cat > "$UPSTREAM/scripts/idd-onboard.mjs" <<'JS'
-import { appendFileSync, existsSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync } from 'node:fs';
 const args = process.argv.slice(2);
 appendFileSync(`${process.env.HOME}/calls`, `${args.join(' ')}\n`);
 const refuse = process.env.FAKE_REFUSE;
@@ -42,6 +42,8 @@ if (args.includes('--install-user-global') && refuse && (refuse !== 'old-payload
   console.error('idd-onboard: refuse: fake refusal');
   process.exit(1);
 }
+if (args.includes('--install-user-global')) mkdirSync(`${root}/9.9.9`, { recursive: true });
+if (args.includes('prepare') && process.env.FAKE_PREPARE_FAILS) process.exit(1);
 if (args.includes('inspect')) {
   const verdict = process.env.FAKE_VERDICT ?? 'coherent-candidate';
   console.log(JSON.stringify({ verdict, recovery: 'none' }));
@@ -241,6 +243,28 @@ move_failing_with() {
   assert_stderr --partial 'fake refusal'
   [ "$(cat "$DATA_ROOT/0.18.0/payload")" = payload ]
   [ "$(cat "$HOME/.claude/skills/issue-authoring/SKILL.md")" = copy ]
+}
+
+@test "a failed prepare puts the old payload back and keeps the new one apart" {
+  make_upstream
+  put "$DATA_ROOT/0.18.0/payload" payload
+  FAKE_PREPARE_FAILS=1 run_install
+  assert_failure 1
+  assert_stderr --partial 'idd-skill prepare failed'
+  [ "$(ls "$DATA_ROOT")" = 0.18.0 ]
+  [ -d "$(echo "$ASIDE"/*-failed)/.local/share/idd-skill/9.9.9" ]
+}
+
+@test "a CODEX_HOME does not reach the installer" {
+  make_upstream
+  sed_script='s/^const args = .*/&\nif (process.env.CODEX_HOME !== undefined) process.exit(3);/'
+  sed "$sed_script" "$UPSTREAM/scripts/idd-onboard.mjs" > "$BATS_TEST_TMPDIR/checked.mjs"
+  mv "$BATS_TEST_TMPDIR/checked.mjs" "$UPSTREAM/scripts/idd-onboard.mjs"
+  git -C "$UPSTREAM" -c user.name=t -c user.email=t@example.com -c commit.gpgsign=false commit -qam checked
+  git -C "$UPSTREAM" -c user.name=t -c user.email=t@example.com -c tag.gpgsign=false tag -f -a v9.9.9 -m fake
+  write_pin "$(git -C "$UPSTREAM" rev-parse v9.9.9)" "$(git -C "$UPSTREAM" rev-parse HEAD)"
+  CODEX_HOME="$BATS_TEST_TMPDIR/codex" run_install
+  assert_success
 }
 
 @test "an install that no session can bind to fails" {
