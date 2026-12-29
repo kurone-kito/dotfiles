@@ -366,7 +366,7 @@ render_wrapper() {
   put "$HOME/.claude/skills/issue-authoring/SKILL.md" copy
   echo '{ "data": {} }' > "$BATS_TEST_TMPDIR/config.json"
   local apply=(chezmoi apply --no-tty --config "$BATS_TEST_TMPDIR/config.json" --config-format json
-    --persistent-state "$BATS_TEST_TMPDIR/state.boltdb" --cache "$BATS_TEST_TMPDIR/cache"
+    --persistent-state "$BATS_TEST_TMPDIR/state.db" --cache "$BATS_TEST_TMPDIR/cache"
     --source "$source" --destination "$HOME")
 
   run "${apply[@]}"

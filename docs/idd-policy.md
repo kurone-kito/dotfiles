@@ -413,8 +413,8 @@ cover. It never edits a file or mutates an issue; findings
 route back through the normal issue-authoring flow (or this
 installation's manual issue-filing process when that companion is not
 installed). See its
-[SKILL.md](https://github.com/kurone-kito/idd-skill/blob/b14123a12aef46366d59e7569b222c89170efbbf/skills/idd-spec-audit/SKILL.md) for the five rule
-sets and execution model.
+[SKILL.md](https://github.com/kurone-kito/idd-skill/blob/b14123a12aef46366d59e7569b222c89170efbbf/skills/idd-spec-audit/SKILL.md)
+for the five rule sets and execution model.
 
 ## Issue Scope
 
