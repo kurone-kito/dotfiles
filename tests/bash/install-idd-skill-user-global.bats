@@ -268,6 +268,24 @@ move_failing_with() {
   refute_output --partial '--install-user-global'
 }
 
+@test "a parent directory that cannot be created puts the old payload back" {
+  make_upstream
+  put "$DATA_ROOT/0.18.0/payload" payload
+  echo file > "$HOME/.agents"
+  run_install
+  assert_failure 1
+  assert_stderr --partial "idd-skill: EEXIST: file already exists, mkdir '$HOME/.agents'"
+  [ "$(cat "$DATA_ROOT/0.18.0/payload")" = payload ]
+  [ ! -e "$HOME/calls" ]
+}
+
+@test "the repository of a calling Git hook does not take part" {
+  make_upstream
+  git init -q "$BATS_TEST_TMPDIR/caller"
+  GIT_DIR="$BATS_TEST_TMPDIR/caller/.git" GIT_WORK_TREE="$BATS_TEST_TMPDIR/caller" run_install
+  assert_success
+}
+
 @test "a failure after the install puts the old payload back and keeps the new one apart" {
   make_upstream
   put "$DATA_ROOT/0.18.0/payload" payload

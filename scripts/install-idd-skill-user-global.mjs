@@ -60,6 +60,12 @@ const CHEZMOI_ENTRIES = [
   ['.codex', 'AGENTS.md'],
 ];
 
+// A Git hook sets these to its own repository, and they win over `git -C`.
+const GIT_REPOSITORY_VARIABLES = [
+  ...['GIT_DIR', 'GIT_WORK_TREE', 'GIT_COMMON_DIR', 'GIT_INDEX_FILE', 'GIT_PREFIX'],
+  ...['GIT_OBJECT_DIRECTORY', 'GIT_ALTERNATE_OBJECT_DIRECTORIES', 'GIT_NAMESPACE'],
+];
+
 class Stop extends Error {}
 
 /** The same clauses as the launchers' probe (tests/bash/fixtures/idd-node-floor.tsv). */
@@ -216,6 +222,13 @@ function moveAside(home, moves, aside) {
   return undo;
 }
 
+/** The caller's environment without its Git repository, plus `extra`. */
+function childEnv(extra) {
+  const env = { ...process.env, ...extra };
+  for (const name of GIT_REPOSITORY_VARIABLES) delete env[name];
+  return env;
+}
+
 function run(command, args, options) {
   const result = spawnSync(command, args, {
     encoding: 'utf8',
@@ -237,7 +250,7 @@ function runOrStop(label, command, args, options) {
 function clonePinned(pin, source, workDir) {
   const { release, upstream } = pin;
   const checkout = join(workDir, 'idd-skill');
-  const env = { ...process.env, GIT_TERMINAL_PROMPT: '0' };
+  const env = childEnv({ GIT_TERMINAL_PROMPT: '0' });
   // No operator hook runs in the clone, and the files keep the commit's bytes:
   // prepare refuses a checkout that differs from its commit. The generated git
   // profiles can rewrite https://github.com/<owner>/ to SSH; git applies the
@@ -320,17 +333,17 @@ function main() {
     if (moves.length > 0) refuseLock(home);
     const undo = moveAside(home, moves, aside);
 
-    // The installer refuses to create these parents.
-    for (const parts of [['.local', 'share'], ['.claude'], ['.agents']]) {
-      mkdirSync(join(home, ...parts), { recursive: true });
-    }
     const session = `dotfiles-chezmoi-${pin.upstream.commit.slice(0, 8)}`;
     // Outside a Git repository, so no repository's own pin takes part. Chezmoi
     // renders ~/.codex/AGENTS.md, so another CODEX_HOME takes no part either.
-    const options = { cwd: workDir, env: { ...process.env, HOME: home, CODEX_HOME: undefined } };
+    const options = { cwd: workDir, env: childEnv({ HOME: home, CODEX_HOME: undefined }) };
     const onboard = [join(checkout, 'scripts', 'idd-onboard.mjs')];
     const distribution = [...onboard, '--session-id', session, '--distribution'];
     try {
+      // The installer refuses to create these parents.
+      for (const parts of [['.local', 'share'], ['.claude'], ['.agents']]) {
+        mkdirSync(join(home, ...parts), { recursive: true });
+      }
       // Prepare comes first: when it fails, an installed payload is untouched.
       runOrStop('idd-skill prepare', process.execPath, [
         ...distribution,
@@ -366,7 +379,8 @@ if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.me
   try {
     main();
   } catch (error) {
-    if (!(error instanceof Stop)) throw error;
+    // A file system error names its call and path; only a defect needs a trace.
+    if (!(error instanceof Stop) && !error.syscall) throw error;
     console.error(`idd-skill: ${error.message}`);
     process.exitCode = 1;
   }
