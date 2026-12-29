@@ -271,10 +271,21 @@ move_failing_with() {
 @test "a parent directory that cannot be created puts the old payload back" {
   make_upstream
   put "$DATA_ROOT/0.18.0/payload" payload
-  echo file > "$HOME/.agents"
-  run_install
+  cat > "$BATS_TEST_TMPDIR/full-disk.mjs" <<'JS'
+import fs from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
+const { mkdirSync } = fs;
+fs.mkdirSync = (path, options) => {
+  if (!path.endsWith('.agents')) return mkdirSync(path, options);
+  throw Object.assign(new Error('no space left'), { code: 'ENOSPC', syscall: 'mkdir' });
+};
+syncBuiltinESMExports();
+JS
+  run --separate-stderr node --import "file://$BATS_TEST_TMPDIR/full-disk.mjs" "$INSTALL" \
+    --source "file://$UPSTREAM" --pin "$FAKE_PIN"
   assert_failure 1
-  assert_stderr --partial "idd-skill: EEXIST: file already exists, mkdir '$HOME/.agents'"
+  assert_stderr --partial 'idd-skill: moved back'
+  assert_stderr --partial 'idd-skill: no space left'
   [ "$(cat "$DATA_ROOT/0.18.0/payload")" = payload ]
   [ ! -e "$HOME/calls" ]
 }
