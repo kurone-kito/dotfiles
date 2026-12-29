@@ -3,6 +3,7 @@
 # payload with the upstream installer (#784). Re-runs when the pin changes.
 {{ $upstream := (include "../.github/idd/user-global-source.json" | fromJson).upstream -}}
 # idd-skill pin: {{ $upstream.tag }} {{ $upstream.tagObject }} {{ $upstream.commit }}
+# Node.js source: {{ if or (lookPath "node") (lookPath "mise") }}found{{ else }}none{{ end }} (this line runs the script again once there is one)
 #
 # It needs the network and exits non-zero on failure, which stops the rest of
 # the apply. The zz- prefix sorts it after every other script, named ones
@@ -12,6 +13,11 @@ set -euo pipefail
 
 # See run_after_99-secret-status-summary.sh.tmpl for rationale.
 exec </dev/null
+
+if ! command -v node >/dev/null 2>&1 && ! command -v mise >/dev/null 2>&1; then
+  echo "idd-skill: neither Node.js nor mise found; skipping the user-global payload." >&2
+  exit 0
+fi
 
 # The mise install (50) may have added Node.js during this same apply, before
 # any shell put it on PATH.

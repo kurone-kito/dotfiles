@@ -2,11 +2,17 @@
 # payload with the upstream installer (#787). Re-runs when the pin changes.
 {{ $upstream := (include "../.github/idd/user-global-source.json" | fromJson).upstream -}}
 # idd-skill pin: {{ $upstream.tag }} {{ $upstream.tagObject }} {{ $upstream.commit }}
+# Node.js source: {{ if or (lookPath "node") (lookPath "mise") }}found{{ else }}none{{ end }} (this line runs the script again once there is one)
 #
 # It needs the network and exits non-zero on failure, which stops the rest of
 # the apply. The zz- prefix sorts it after every other script, named ones
 # included, so a failure skips none of them. chezmoi runs it again on the next
 # apply.
+
+if (-not (Get-Command node, mise -CommandType Application -ErrorAction SilentlyContinue)) {
+  [Console]::Error.WriteLine('idd-skill: neither Node.js nor mise found; skipping the user-global payload.')
+  exit 0
+}
 
 # The mise install (50) may have added Node.js during this same apply, before
 # any shell put it on PATH.

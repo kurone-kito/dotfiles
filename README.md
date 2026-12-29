@@ -145,6 +145,10 @@ Platform-specific runtime for profile generation scripts:
 - **Windows**: [PowerShell 7+ (`pwsh`)](https://learn.microsoft.com/powershell/)
 - **Linux/macOS/WSL**: `bash`
 
+Optional: Node.js 22.23.5+, 24.2.0+, or 26+, on `PATH` or through
+[mise](https://mise.jdx.dev/), installs the user-global IDD payload. With neither
+Node.js nor mise, `chezmoi apply` skips it.
+
 ## Quick start
 
 Initialize from this repository and apply once:
