@@ -6,7 +6,7 @@
 // #781, and "Receipt ownership on chezmoi-managed homes" in the upstream
 // docs/user-global-install.md). `chezmoi apply` runs this script when the pin
 // in .github/idd/user-global-source.json changes. Both platform wrappers,
-// home/run_onchange_after_95-install-idd-skill.{sh,ps1}.tmpl, call it, so the
+// home/run_onchange_after_zz-install-idd-skill.{sh,ps1}.tmpl, call it, so the
 // logic exists once.
 //
 // Steps:
@@ -28,11 +28,13 @@
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
+  cpSync,
   lstatSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
+  readlinkSync,
   realpathSync,
   renameSync,
   rmSync,
@@ -101,7 +103,15 @@ function usableReceipt(home, dataRoot) {
   }
   if (!Array.isArray(entries)) return null;
   const byPath = new Map(entries.map((entry) => [entry?.path, entry]));
-  if (byPath.get(join(dataRoot, 'current'))?.kind !== 'link') return null;
+  const current = join(dataRoot, 'current');
+  const link = byPath.get(current);
+  if (link?.kind !== 'link') return null;
+  // A pin move that stopped between the link and the receipt leaves the two
+  // apart, and the installer refuses that state for good.
+  const found = stat(current);
+  if (found && !(found.isSymbolicLink() && resolve(dataRoot, readlinkSync(current)) === link.target)) {
+    return null;
+  }
   if (CHEZMOI_ENTRIES.some((parts) => byPath.has(join(home, ...parts)))) {
     return null;
   }
@@ -138,7 +148,24 @@ export function planMoves(home) {
   return moves;
 }
 
-/** Rename each directory into `aside`, and return a function that undoes it. */
+/** Move a directory, also to another filesystem. A failed copy leaves `from` whole. */
+export function moveDirectory(from, to, rename = renameSync) {
+  try {
+    rename(from, to);
+    return;
+  } catch (error) {
+    if (error.code !== 'EXDEV') throw error;
+  }
+  try {
+    cpSync(from, to, { recursive: true, verbatimSymlinks: true, preserveTimestamps: true });
+  } catch (error) {
+    rmSync(to, { recursive: true, force: true });
+    throw error;
+  }
+  rmSync(from, { recursive: true, force: true, maxRetries: 3 });
+}
+
+/** Move each directory into `aside`, and return a function that undoes it. */
 function moveAside(home, moves, aside) {
   const done = [];
   const undo = () => {
@@ -146,7 +173,7 @@ function moveAside(home, moves, aside) {
       if (stat(from)) {
         console.error(`idd-skill: ${from} exists again; its old copy stays at ${to}`);
       } else {
-        renameSync(to, from);
+        moveDirectory(to, from);
         console.error(`idd-skill: moved back ${from}`);
       }
     }
@@ -156,13 +183,13 @@ function moveAside(home, moves, aside) {
       const from = join(home, ...parts);
       const to = join(aside, ...parts);
       mkdirSync(dirname(to), { recursive: true, mode: 0o700 });
-      renameSync(from, to);
+      moveDirectory(from, to);
       done.push([from, to]);
       console.log(`idd-skill: moved aside ${from} -> ${to}`);
     }
   } catch (error) {
     undo();
-    throw error;
+    throw new Stop(`cannot move the old copies aside: ${error.message}`);
   }
   return undo;
 }
@@ -190,8 +217,11 @@ function clonePinned(pin, source, workDir) {
   const checkout = join(workDir, 'idd-skill');
   const env = { ...process.env, GIT_TERMINAL_PROMPT: '0' };
   // No operator hook runs in the clone, and the files keep the commit's bytes:
-  // prepare refuses a checkout that differs from its commit.
+  // prepare refuses a checkout that differs from its commit. The generated git
+  // profiles can rewrite https://github.com/<owner>/ to SSH; git applies the
+  // longest match, so rewriting the whole URL to itself keeps it as given.
   const config = [
+    `url.${source}.insteadOf=${source}`,
     `core.hooksPath=${join(workDir, 'no-hooks')}`,
     'core.autocrlf=false',
     'advice.detachedHead=false',

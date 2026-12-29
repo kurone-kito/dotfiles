@@ -166,6 +166,60 @@ aside_dir() {
   [ -e "$(aside_dir)/.local/share/idd-skill/receipt.json" ]
 }
 
+@test "a current link that differs from its receipt moves aside with the data root" {
+  make_upstream
+  write_receipt
+  mkdir "$DATA_ROOT/1.0.0" "$DATA_ROOT/2.0.0"
+  ln -s 1.0.0 "$DATA_ROOT/current"
+  run_install
+  assert_success
+  [ ! -e "$ASIDE" ]
+
+  # The link moved on, but the run stopped before it wrote the receipt.
+  ln -sfn "$DATA_ROOT/2.0.0" "$DATA_ROOT/current"
+  run_install
+  assert_success
+  [ -e "$(aside_dir)/.local/share/idd-skill/receipt.json" ]
+}
+
+# Run moveDirectory with a rename that fails. $1: error code, $2: from, $3: to
+# The first argument stands in for the script path, so that main() does not run.
+move_failing_with() {
+  run node --input-type=module -e '
+    import { pathToFileURL } from "node:url";
+    const [, script, code, from, to] = process.argv.slice(1);
+    const { moveDirectory } = await import(pathToFileURL(script));
+    moveDirectory(from, to, () => { throw Object.assign(new Error(code), { code }); });
+  ' "$REPO_ROOT/scripts" "$INSTALL" "$@"
+}
+
+@test "a move to another filesystem copies, keeps links as they are, and removes the original last" {
+  local from="$BATS_TEST_TMPDIR/from" to="$BATS_TEST_TMPDIR/to"
+  put "$from/1.0.0/payload" payload
+  ln -s 1.0.0 "$from/current"
+  move_failing_with EXDEV "$from" "$to"
+  assert_success
+  [ ! -e "$from" ]
+  [ "$(cat "$to/1.0.0/payload")" = payload ]
+  [ "$(readlink "$to/current")" = 1.0.0 ]
+
+  # Any other error leaves both sides alone.
+  move_failing_with EACCES "$to" "$from"
+  assert_failure
+  assert_output --partial EACCES
+  [ ! -e "$from" ]
+  [ "$(cat "$to/1.0.0/payload")" = payload ]
+}
+
+@test "a git profile that rewrites the owner URL does not change the clone" {
+  make_upstream
+  git config --file "$HOME/.gitconfig" "url.file://$BATS_TEST_TMPDIR/absent/.insteadOf" "file://$BATS_TEST_TMPDIR/"
+  run git ls-remote "file://$UPSTREAM"
+  assert_failure
+  run_install
+  assert_success
+}
+
 @test "a refused install puts the moved paths back and fails" {
   make_upstream
   put "$DATA_ROOT/0.18.0/payload" payload
