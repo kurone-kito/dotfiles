@@ -2,8 +2,8 @@
 @{{ joinPath .chezmoi.homeDir ".local/share/idd-skill/current/user-global/entry.md" }}
 <!-- idd-skill:user-global:end -->
 {{- /* The installer refuses a block that is not byte-equal to its own, which
-     has backslashes on Windows. Claude Code ends an import path at a
-     backslash, so Windows also gets the import with slashes. */ -}}
+     has backslashes on Windows. Claude Code 2.1.358 does not load an
+     import path with backslashes, so Windows also gets one with slashes. */ -}}
 {{- if eq .chezmoi.os "windows" }}
 
 @{{ .chezmoi.homeDir | replace "\\" "/" }}/.local/share/idd-skill/current/user-global/entry.md
