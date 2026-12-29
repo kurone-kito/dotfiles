@@ -1,6 +1,13 @@
 <!-- idd-skill:user-global:begin -->
-@{{ .chezmoi.homeDir | replace "\\" "/" }}/.local/share/idd-skill/current/user-global/entry.md
+@{{ joinPath .chezmoi.homeDir ".local/share/idd-skill/current/user-global/entry.md" }}
 <!-- idd-skill:user-global:end -->
+{{- /* The installer refuses a block that is not byte-equal to its own, which
+     has backslashes on Windows. Claude Code ends an import path at a
+     backslash, so Windows also gets the import with slashes. */ -}}
+{{- if eq .chezmoi.os "windows" }}
+
+@{{ .chezmoi.homeDir | replace "\\" "/" }}/.local/share/idd-skill/current/user-global/entry.md
+{{- end }}
 
 Re-import procedure: https://github.com/kurone-kito/dotfiles/blob/master/docs/idd-user-global-reimport.md
 
