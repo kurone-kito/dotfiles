@@ -142,6 +142,36 @@ exit 23
     $capturedArgs | Should -Match ([regex]::Escape($script:UpstreamCommit))
   }
 
+  It '<_> gives the CLI a HOME when the shell has none, and leaves the caller without one' -ForEach $script:Twins {
+    $wrapper = Join-Path $script:BinDir $_
+    $fakeDir = Join-Path ([IO.Path]::GetTempPath()) ('idd-home-' + [guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Path $fakeDir -Force | Out-Null
+    if ($env:OS -eq 'Windows_NT') {
+      Set-Content -LiteralPath (Join-Path $fakeDir 'npx.cmd') -Value "@echo HOME=%HOME%`r`n@exit /b 23" -Encoding ASCII
+      Set-Content -LiteralPath (Join-Path $fakeDir 'node.cmd') -Value '@exit /b 0' -Encoding ASCII
+    } else {
+      Set-Content -LiteralPath (Join-Path $fakeDir 'npx') -Value "#!/bin/sh`necho `"HOME=`$HOME`"`nexit 23`n" -Encoding ASCII
+      Set-Content -LiteralPath (Join-Path $fakeDir 'node') -Value "#!/bin/sh`nexit 0`n" -Encoding ASCII
+      & chmod +x (Join-Path $fakeDir 'npx') (Join-Path $fakeDir 'node')
+    }
+    # The child calls the twin in its own session, as an interactive shell does.
+    $probe = '$env:HOME = $null; $env:USERPROFILE = $env:IDD_TEST_PROFILE; & $env:IDD_TEST_TWIN; "status=$LASTEXITCODE after=[$env:HOME]"'
+    $originalPath = $env:PATH
+    try {
+      $env:PATH = "$fakeDir$([IO.Path]::PathSeparator)$originalPath"
+      $env:IDD_TEST_PROFILE = $fakeDir
+      $env:IDD_TEST_TWIN = $wrapper
+      $output = @(& $script:PwshExe -NoProfile -Command $probe)
+    } finally {
+      $env:PATH = $originalPath
+      $env:IDD_TEST_PROFILE = $null
+      $env:IDD_TEST_TWIN = $null
+      Remove-Item -LiteralPath $fakeDir -Recurse -Force -ErrorAction SilentlyContinue
+    }
+    $output | Should -Contain "HOME=$fakeDir"
+    $output | Should -Contain 'status=23 after=[]'
+  }
+
   It 'the Node.js floor probe accepts the accept rows and rejects the reject rows of the data file' {
     Get-Command node -ErrorAction SilentlyContinue | Should -Not -BeNullOrEmpty -Because 'node is needed to evaluate the floor probe'
     foreach ($twin in $script:Twins) {

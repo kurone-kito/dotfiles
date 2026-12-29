@@ -20,5 +20,12 @@ if ($LASTEXITCODE -ne 0) {
   [Console]::Error.WriteLine('idd-onboard: needs Node.js 22.23.5+, 24.2.0+, or 26+')
   exit 1
 }
+# The upstream CLI finds the user-global directories only from HOME or the XDG
+# variables, and native Windows shells set neither. A caller in the same
+# PowerShell session gets its environment back unchanged.
+$homeWasUnset = -not $env:HOME
+if ($homeWasUnset) { $env:HOME = $env:USERPROFILE }
 & npx --yes --package 'https://codeload.github.com/kurone-kito/idd-skill/tar.gz/b14123a12aef46366d59e7569b222c89170efbbf' idd-onboard @args
-exit $LASTEXITCODE
+$status = $LASTEXITCODE
+if ($homeWasUnset) { $env:HOME = $null }
+exit $status
