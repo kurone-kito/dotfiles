@@ -33,10 +33,12 @@ make_upstream() {
   mkdir -p "$UPSTREAM/scripts"
   echo '{ "version": "9.9.9", "type": "module" }' > "$UPSTREAM/package.json"
   cat > "$UPSTREAM/scripts/idd-onboard.mjs" <<'JS'
-import { appendFileSync } from 'node:fs';
+import { appendFileSync, existsSync } from 'node:fs';
 const args = process.argv.slice(2);
 appendFileSync(`${process.env.HOME}/calls`, `${args.join(' ')}\n`);
-if (args.includes('--install-user-global') && process.env.FAKE_REFUSE) {
+const refuse = process.env.FAKE_REFUSE;
+const root = `${process.env.HOME}/.local/share/idd-skill`;
+if (args.includes('--install-user-global') && refuse && (refuse !== 'old-payload' || existsSync(root))) {
   console.error('idd-onboard: refuse: fake refusal');
   process.exit(1);
 }
@@ -166,20 +168,29 @@ aside_dir() {
   [ -e "$(aside_dir)/.local/share/idd-skill/receipt.json" ]
 }
 
-@test "a current link that differs from its receipt moves aside with the data root" {
+@test "an owned payload that the installer refuses moves aside, and the install runs again" {
   make_upstream
-  write_receipt
-  mkdir "$DATA_ROOT/1.0.0" "$DATA_ROOT/2.0.0"
-  ln -s 1.0.0 "$DATA_ROOT/current"
-  run_install
+  put "$HOME/.claude/skills/issue-authoring/SKILL.md" owned
+  write_receipt "$HOME/.claude/skills/issue-authoring/SKILL.md"
+  FAKE_REFUSE=old-payload run_install
   assert_success
-  [ ! -e "$ASIDE" ]
+  assert_stderr --partial 'fake refusal'
+  assert_stderr --partial 'trying again'
+  local aside
+  aside="$(aside_dir)"
+  [ -e "$aside/.local/share/idd-skill/receipt.json" ]
+  [ "$(cat "$aside/.claude/skills/issue-authoring/SKILL.md")" = owned ]
+}
 
-  # The link moved on, but the run stopped before it wrote the receipt.
-  ln -sfn "$DATA_ROOT/2.0.0" "$DATA_ROOT/current"
-  run_install
-  assert_success
-  [ -e "$(aside_dir)/.local/share/idd-skill/receipt.json" ]
+@test "an owned payload is back in place when the second install is refused too" {
+  make_upstream
+  put "$HOME/.claude/skills/issue-authoring/SKILL.md" owned
+  write_receipt "$HOME/.claude/skills/issue-authoring/SKILL.md"
+  FAKE_REFUSE=1 run_install
+  assert_failure 1
+  [ -e "$DATA_ROOT/receipt.json" ]
+  [ "$(cat "$HOME/.claude/skills/issue-authoring/SKILL.md")" = owned ]
+  [ "$(grep -c -- --install-user-global "$HOME/calls")" -eq 2 ]
 }
 
 # Run moveDirectory with a rename that fails. $1: error code, $2: from, $3: to
@@ -199,7 +210,8 @@ move_failing_with() {
   ln -s 1.0.0 "$from/current"
   move_failing_with EXDEV "$from" "$to"
   assert_success
-  [ ! -e "$from" ]
+  assert_output ''
+  [ -z "$(ls -d "$from"*)" ]
   [ "$(cat "$to/1.0.0/payload")" = payload ]
   [ "$(readlink "$to/current")" = 1.0.0 ]
 
@@ -369,6 +381,13 @@ move_failing_with() {
   assert_success
   refute_output --partial 'moved aside'
   cmp "$DATA_ROOT/receipt.json" "$BATS_TEST_TMPDIR/receipt.json"
+
+  # A damaged prepared set makes the installer refuse, and the script recovers.
+  rm "$DATA_ROOT/prepared/$(jq -r .upstream.commit "$PIN")/manifest.json"
+  run --separate-stderr node "$INSTALL"
+  assert_success
+  assert_stderr --partial 'trying again'
+  [ -e "$DATA_ROOT/prepared/$(jq -r .upstream.commit "$PIN")/manifest.json" ]
 }
 
 # Render a wrapper with an empty config, from a source path with a quote, a

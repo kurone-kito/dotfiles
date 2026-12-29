@@ -14,7 +14,8 @@
 //      object, the commit and the package version against the pin.
 //   2. Move aside what an earlier chezmoi source deployed and the installer
 //      would refuse or leave unrecorded. Nothing is deleted.
-//   3. Run the installer and `--distribution prepare` from the clone.
+//   3. Run the installer and `--distribution prepare` from the clone. When the
+//      installer refuses, move the whole old payload aside and run it once more.
 //   4. Check with `--distribution inspect` that a session can bind.
 //
 // It never binds a session. The managed blocks in ~/.claude/CLAUDE.md and
@@ -34,7 +35,6 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
-  readlinkSync,
   realpathSync,
   renameSync,
   rmSync,
@@ -103,15 +103,7 @@ function usableReceipt(home, dataRoot) {
   }
   if (!Array.isArray(entries)) return null;
   const byPath = new Map(entries.map((entry) => [entry?.path, entry]));
-  const current = join(dataRoot, 'current');
-  const link = byPath.get(current);
-  if (link?.kind !== 'link') return null;
-  // A pin move that stopped between the link and the receipt leaves the two
-  // apart, and the installer refuses that state for good.
-  const found = stat(current);
-  if (found && !(found.isSymbolicLink() && resolve(dataRoot, readlinkSync(current)) === link.target)) {
-    return null;
-  }
+  if (byPath.get(join(dataRoot, 'current'))?.kind !== 'link') return null;
   if (CHEZMOI_ENTRIES.some((parts) => byPath.has(join(home, ...parts)))) {
     return null;
   }
@@ -123,12 +115,12 @@ function usableReceipt(home, dataRoot) {
  *
  * The data root moves when it has no receipt the installer can build on. A
  * skill directory moves unless the receipt lists every file in it with the
- * bytes it has now.
+ * bytes it has now. With `fresh`, no receipt counts, so all of them move.
  */
-export function planMoves(home) {
+export function planMoves(home, { fresh = false } = {}) {
   const dataRoot = join(home, ...DATA_ROOT);
   for (const parts of [DATA_ROOT, ...SKILL_DIRS]) refuseLinks(home, parts);
-  const receipt = usableReceipt(home, dataRoot);
+  const receipt = fresh ? null : usableReceipt(home, dataRoot);
   const moves = stat(dataRoot) && !receipt ? [DATA_ROOT] : [];
   for (const parts of SKILL_DIRS) {
     const dir = join(home, ...parts);
@@ -148,8 +140,9 @@ export function planMoves(home) {
   return moves;
 }
 
-/** Move a directory, also to another filesystem. A failed copy leaves `from` whole. */
+/** Move a directory, also to another filesystem. A failure leaves `from` whole. */
 export function moveDirectory(from, to, rename = renameSync) {
+  const rest = `${from}.moved-${process.pid}`;
   try {
     rename(from, to);
     return;
@@ -158,11 +151,17 @@ export function moveDirectory(from, to, rename = renameSync) {
   }
   try {
     cpSync(from, to, { recursive: true, verbatimSymlinks: true, preserveTimestamps: true });
+    // One rename takes the original away, so it is never half deleted in place.
+    renameSync(from, rest);
   } catch (error) {
     rmSync(to, { recursive: true, force: true });
     throw error;
   }
-  rmSync(from, { recursive: true, force: true, maxRetries: 3 });
+  try {
+    rmSync(rest, { recursive: true, force: true, maxRetries: 3 });
+  } catch (error) {
+    console.error(`idd-skill: delete ${rest} by hand; its copy is at ${to} (${error.message})`);
+  }
 }
 
 /** Move each directory into `aside`, and return a function that undoes it. */
@@ -172,9 +171,13 @@ function moveAside(home, moves, aside) {
     for (const [from, to] of done.splice(0).reverse()) {
       if (stat(from)) {
         console.error(`idd-skill: ${from} exists again; its old copy stays at ${to}`);
-      } else {
+        continue;
+      }
+      try {
         moveDirectory(to, from);
         console.error(`idd-skill: moved back ${from}`);
+      } catch (error) {
+        console.error(`idd-skill: cannot move back ${from}; it stays at ${to} (${error.message})`);
       }
     }
   };
@@ -247,7 +250,8 @@ function clonePinned(pin, source, workDir) {
 }
 
 function resolveHome() {
-  const home = process.env.HOME || homedir();
+  // On Windows, chezmoi and homedir() both go by USERPROFILE, whatever HOME says.
+  const home = (process.platform !== 'win32' && process.env.HOME) || homedir();
   if (!isAbsolute(home) || resolve(home) === resolve(sep)) {
     throw new Stop(`HOME is not a usable directory: "${home}"`);
   }
@@ -293,7 +297,7 @@ function main() {
     const checkout = clonePinned(pin, values.source, workDir);
     const stamp = new Date().toISOString().replace(/[-:]|\.\d+/g, '');
     const aside = join(home, '.local', 'state', 'dotfiles', 'idd-skill-aside', `${stamp}-${process.pid}`);
-    const undo = moveAside(home, moves, aside);
+    let undo = moveAside(home, moves, aside);
 
     // The installer refuses to create these parents.
     for (const parts of [['.local', 'share'], ['.claude'], ['.agents']]) {
@@ -303,14 +307,28 @@ function main() {
     // Outside a Git repository, so no repository's own pin takes part.
     const options = { cwd: workDir, env: { ...process.env, HOME: home } };
     const onboard = [join(checkout, 'scripts', 'idd-onboard.mjs')];
-    try {
+    const install = () =>
       runOrStop('the idd-skill installer', process.execPath, [
         ...onboard,
         ...['--install-user-global', '--harness', HARNESSES],
       ], options);
+    try {
+      install();
     } catch (error) {
       undo();
-      throw error;
+      // An interrupted run can leave a payload that the installer refuses from
+      // then on, such as a retargeted `current` or a damaged prepared set. A
+      // new payload does not depend on the old one, so try without it.
+      const all = planMoves(home, { fresh: true });
+      if (all.length === moves.length) throw error;
+      console.error(`idd-skill: ${error.message}\nidd-skill: trying again with the old payload moved aside`);
+      undo = moveAside(home, all, aside);
+      try {
+        install();
+      } catch {
+        undo();
+        throw error;
+      }
     }
     const distribution = [...onboard, '--session-id', session, '--distribution'];
     runOrStop('idd-skill prepare', process.execPath, [
