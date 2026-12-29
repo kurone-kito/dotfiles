@@ -14,17 +14,19 @@
 //      object, the commit and the package version against the pin.
 //   2. Move aside what an earlier chezmoi source deployed and the installer
 //      would refuse or leave unrecorded. Nothing is deleted.
-//   3. Run the installer and `--distribution prepare` from the clone, and check
+//   3. Run `--distribution prepare` and the installer from the clone, and check
 //      with `--distribution inspect` that a session can bind.
-//   4. When that fails, move the whole old payload aside and try once more.
-//      When that fails too, put the old payload back.
+//   4. When that fails, put back what step 2 moved.
 //
 // It never binds a session. The managed blocks in ~/.claude/CLAUDE.md and
 // ~/.codex/AGENTS.md stay rendered by chezmoi: they equal what the installer
 // would write, so it keeps them and does not record them.
 //
-// Usage: node scripts/install-idd-skill-user-global.mjs [--dry-run]
+// Usage: node scripts/install-idd-skill-user-global.mjs [--dry-run] [--fresh]
 //   --dry-run         print the paths that would move aside; change nothing
+//   --fresh           move the whole old payload aside, also one that looks
+//                     sound, for a state that the installer keeps refusing;
+//                     every session then has to bind again
 //   --source <repo>   clone from this URL or path instead of GitHub (tests)
 //   --pin <file>      read this pin record instead of the repository's (tests)
 import { spawnSync } from 'node:child_process';
@@ -139,6 +141,17 @@ export function planMoves(home, { fresh = false } = {}) {
     if (!owned) moves.push(parts);
   }
   return moves;
+}
+
+/** The installer checks its lock itself, but only after the old copies moved. */
+function refuseLock(home) {
+  const dir = join(home, '.local', 'share');
+  const lock = stat(dir) && readdirSync(dir).find((name) => /^\.idd-user-global-.*\.lock$/.test(name));
+  if (lock) {
+    throw new Stop(
+      `${join(dir, lock)} exists, so another session may be installing or preparing; try again after it finishes, and remove the lock only when its process is gone`,
+    );
+  }
 }
 
 /** Move a directory, also to another filesystem. A failure leaves `from` whole. */
@@ -275,6 +288,7 @@ function main() {
   const { values } = parseArgs({
     options: {
       'dry-run': { type: 'boolean', default: false },
+      fresh: { type: 'boolean', default: false },
       source: { type: 'string', default: 'https://github.com/kurone-kito/idd-skill.git' },
       pin: {
         type: 'string',
@@ -290,7 +304,7 @@ function main() {
   }
   const pin = JSON.parse(readFileSync(values.pin, 'utf8'));
   const home = resolveHome();
-  const moves = planMoves(home);
+  const moves = planMoves(home, { fresh: values.fresh });
   if (values['dry-run']) {
     for (const parts of moves) console.log(`would move aside ${join(home, ...parts)}`);
     console.log(`would install idd-skill ${pin.release} (${pin.upstream.commit})`);
@@ -303,7 +317,8 @@ function main() {
     const checkout = clonePinned(pin, values.source, workDir);
     const stamp = new Date().toISOString().replace(/[-:]|\.\d+/g, '');
     const aside = join(home, '.local', 'state', 'dotfiles', 'idd-skill-aside', `${stamp}-${process.pid}`);
-    let undo = moveAside(home, moves, aside);
+    if (moves.length > 0) refuseLock(home);
+    const undo = moveAside(home, moves, aside);
 
     // The installer refuses to create these parents.
     for (const parts of [['.local', 'share'], ['.claude'], ['.agents']]) {
@@ -315,14 +330,15 @@ function main() {
     const options = { cwd: workDir, env: { ...process.env, HOME: home, CODEX_HOME: undefined } };
     const onboard = [join(checkout, 'scripts', 'idd-onboard.mjs')];
     const distribution = [...onboard, '--session-id', session, '--distribution'];
-    const install = () => {
-      runOrStop('the idd-skill installer', process.execPath, [
-        ...onboard,
-        ...['--install-user-global', '--harness', HARNESSES],
-      ], options);
+    try {
+      // Prepare comes first: when it fails, an installed payload is untouched.
       runOrStop('idd-skill prepare', process.execPath, [
         ...distribution,
         ...['prepare', '--source', checkout, '--allow-root', checkout],
+      ], options);
+      runOrStop('the idd-skill installer', process.execPath, [
+        ...onboard,
+        ...['--install-user-global', '--harness', HARNESSES],
       ], options);
       const { verdict, recovery } = JSON.parse(
         runOrStop('idd-skill inspect', process.execPath, [...distribution, 'inspect'], options),
@@ -330,24 +346,14 @@ function main() {
       if (verdict !== 'coherent-candidate') {
         throw new Stop(`the installed payload is not ready to bind: verdict ${verdict}, recovery ${recovery}`);
       }
-    };
-    try {
-      install();
     } catch (error) {
       undo();
-      // An interrupted run can leave a payload that the installer refuses from
-      // then on, such as a retargeted `current` or a damaged prepared set. A
-      // new payload does not depend on the old one, so try without it.
-      const all = planMoves(home, { fresh: true });
-      if (all.length === moves.length) throw error;
-      console.error(`idd-skill: ${error.message}\nidd-skill: trying again with the old payload moved aside`);
-      undo = moveAside(home, all, `${aside}-2`);
-      try {
-        install();
-      } catch {
-        undo();
-        throw error;
+      // Not done by itself: the refusal can also mean that another session
+      // holds the lock of a healthy payload.
+      if (!values.fresh && stat(join(home, ...DATA_ROOT))) {
+        error.message += `\nIf this repeats while no other session installs or prepares, start over with: node "${fileURLToPath(import.meta.url)}" --fresh`;
       }
+      throw error;
     }
     console.log(`idd-skill: installed ${pin.release} (${pin.upstream.commit})`);
   } finally {

@@ -14,6 +14,7 @@ bats_require_minimum_version 1.5.0
 setup() {
   load 'helpers/bats-support/load'
   load 'helpers/bats-assert/load'
+  load 'helpers/bats-file/load'
 
   REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
   INSTALL="$REPO_ROOT/scripts/install-idd-skill-user-global.mjs"
@@ -33,17 +34,16 @@ make_upstream() {
   mkdir -p "$UPSTREAM/scripts"
   echo '{ "version": "9.9.9", "type": "module" }' > "$UPSTREAM/package.json"
   cat > "$UPSTREAM/scripts/idd-onboard.mjs" <<'JS'
-import { appendFileSync, existsSync, mkdirSync } from 'node:fs';
+import { appendFileSync, mkdirSync } from 'node:fs';
 const args = process.argv.slice(2);
 appendFileSync(`${process.env.HOME}/calls`, `${args.join(' ')}\n`);
-const refuse = process.env.FAKE_REFUSE;
 const root = `${process.env.HOME}/.local/share/idd-skill`;
-if (args.includes('--install-user-global') && refuse && (refuse !== 'old-payload' || existsSync(root))) {
+if (args.includes('--install-user-global') && process.env.FAKE_REFUSE) {
   console.error('idd-onboard: refuse: fake refusal');
   process.exit(1);
 }
-if (args.includes('--install-user-global')) mkdirSync(`${root}/9.9.9`, { recursive: true });
 if (args.includes('prepare') && process.env.FAKE_PREPARE_FAILS) process.exit(1);
+if (args.includes('--install-user-global')) mkdirSync(`${root}/9.9.9`, { recursive: true });
 if (args.includes('inspect')) {
   const verdict = process.env.FAKE_VERDICT ?? 'coherent-candidate';
   console.log(JSON.stringify({ verdict, recovery: 'none' }));
@@ -103,8 +103,8 @@ aside_dir() {
   [ ! -e "$ASIDE" ]
   [ -d "$HOME/.claude" ] && [ -d "$HOME/.agents" ] && [ -d "$HOME/.local/share" ]
   run cat "$HOME/calls"
-  assert_line --index 0 '--install-user-global --harness claude,codex'
-  assert_line --index 1 --regexp '^--session-id dotfiles-chezmoi-[0-9a-f]{8} --distribution prepare --source .+ --allow-root .+$'
+  assert_line --index 0 --regexp '^--session-id dotfiles-chezmoi-[0-9a-f]{8} --distribution prepare --source .+ --allow-root .+$'
+  assert_line --index 1 '--install-user-global --harness claude,codex'
   assert_line --index 2 --regexp ' --distribution inspect$'
   refute_output --partial 'bind'
 }
@@ -170,29 +170,41 @@ aside_dir() {
   [ -e "$(aside_dir)/.local/share/idd-skill/receipt.json" ]
 }
 
-@test "an owned payload that the installer refuses moves aside, and the install runs again" {
+@test "nothing moves while another session holds the lock of the payload" {
   make_upstream
-  put "$HOME/.claude/skills/issue-authoring/SKILL.md" owned
-  write_receipt "$HOME/.claude/skills/issue-authoring/SKILL.md"
-  FAKE_REFUSE=old-payload run_install
-  assert_success
-  assert_stderr --partial 'fake refusal'
-  assert_stderr --partial 'trying again'
-  local aside
-  aside="$(aside_dir)"
-  [ -e "$aside/.local/share/idd-skill/receipt.json" ]
-  [ "$(cat "$aside/.claude/skills/issue-authoring/SKILL.md")" = owned ]
+  put "$DATA_ROOT/0.18.0/payload" payload
+  mkdir "$HOME/.local/share/.idd-user-global-0123.lock"
+  run_install
+  assert_failure 1
+  assert_stderr --partial '.idd-user-global-0123.lock exists'
+  [ ! -e "$ASIDE" ]
+  [ ! -e "$HOME/calls" ]
 }
 
-@test "an owned payload is back in place when the second install is refused too" {
+@test "a refused owned payload stays in place, and --fresh moves all of it aside" {
   make_upstream
   put "$HOME/.claude/skills/issue-authoring/SKILL.md" owned
   write_receipt "$HOME/.claude/skills/issue-authoring/SKILL.md"
   FAKE_REFUSE=1 run_install
   assert_failure 1
+  assert_stderr --partial 'fake refusal'
+  assert_stderr --partial 'start over with'
+  [ ! -e "$ASIDE" ]
+  [ -e "$DATA_ROOT/receipt.json" ]
+
+  FAKE_REFUSE=1 run_install --fresh
+  assert_failure 1
+  refute_stderr --partial 'start over with'
   [ -e "$DATA_ROOT/receipt.json" ]
   [ "$(cat "$HOME/.claude/skills/issue-authoring/SKILL.md")" = owned ]
-  [ "$(grep -c -- --install-user-global "$HOME/calls")" -eq 2 ]
+
+  rm -r "$ASIDE"
+  run_install --fresh
+  assert_success
+  local aside
+  aside="$(aside_dir)"
+  [ -e "$aside/.local/share/idd-skill/receipt.json" ]
+  [ "$(cat "$aside/.claude/skills/issue-authoring/SKILL.md")" = owned ]
 }
 
 # Run moveDirectory with a rename that fails. $1: error code, $2: from, $3: to
@@ -245,12 +257,22 @@ move_failing_with() {
   [ "$(cat "$HOME/.claude/skills/issue-authoring/SKILL.md")" = copy ]
 }
 
-@test "a failed prepare puts the old payload back and keeps the new one apart" {
+@test "a failed prepare puts the old payload back before the installer runs" {
   make_upstream
   put "$DATA_ROOT/0.18.0/payload" payload
   FAKE_PREPARE_FAILS=1 run_install
   assert_failure 1
   assert_stderr --partial 'idd-skill prepare failed'
+  [ "$(ls "$DATA_ROOT")" = 0.18.0 ]
+  run cat "$HOME/calls"
+  refute_output --partial '--install-user-global'
+}
+
+@test "a failure after the install puts the old payload back and keeps the new one apart" {
+  make_upstream
+  put "$DATA_ROOT/0.18.0/payload" payload
+  FAKE_VERDICT=migration-required run_install
+  assert_failure 1
   [ "$(ls "$DATA_ROOT")" = 0.18.0 ]
   [ -d "$(echo "$ASIDE"/*-failed)/.local/share/idd-skill/9.9.9" ]
 }
@@ -406,12 +428,14 @@ move_failing_with() {
   refute_output --partial 'moved aside'
   cmp "$DATA_ROOT/receipt.json" "$BATS_TEST_TMPDIR/receipt.json"
 
-  # A damaged prepared set makes the installer refuse, and the script recovers.
-  rm "$DATA_ROOT/prepared/$(jq -r .upstream.commit "$PIN")/manifest.json"
+  # A prepared set of the pinned release that lost its manifest is repaired.
+  local manifest
+  manifest="$DATA_ROOT/prepared/$(jq -r .upstream.commit "$PIN")/manifest.json"
+  rm "$manifest"
   run --separate-stderr node "$INSTALL"
   assert_success
-  assert_stderr --partial 'trying again'
-  [ -e "$DATA_ROOT/prepared/$(jq -r .upstream.commit "$PIN")/manifest.json" ]
+  refute_output --partial 'moved aside'
+  [ -e "$manifest" ]
 }
 
 # Render a wrapper with an empty config, from a source path with a quote, a
@@ -441,6 +465,15 @@ render_wrapper() {
     bash "$BATS_TEST_TMPDIR/wrapper.sh"
   assert_failure 7
   assert_output "$BATS_TEST_TMPDIR/it's あ here/home/../scripts/install-idd-skill-user-global.mjs"
+}
+
+@test "the POSIX wrapper skips the payload when neither Node.js nor mise exists" {
+  render_wrapper sh > "$BATS_TEST_TMPDIR/wrapper.sh"
+  assert_file_contains "$BATS_TEST_TMPDIR/wrapper.sh" '^# Node.js source: found '
+  mkdir "$BATS_TEST_TMPDIR/empty"
+  run env PATH="$BATS_TEST_TMPDIR/empty" "$(command -v bash)" "$BATS_TEST_TMPDIR/wrapper.sh"
+  assert_success
+  assert_output --partial 'skipping the user-global payload'
 }
 
 @test "the PowerShell wrapper names the same pin and script, and stays ASCII" {

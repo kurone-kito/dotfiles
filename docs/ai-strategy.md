@@ -73,10 +73,11 @@ runs `scripts/install-idd-skill-user-global.mjs` against the live home (owner
 decision 3 on roadmap #781). The managed blocks above stay in the chezmoi
 templates: they equal what the installer would write, so it keeps them and does
 not record them. The script moves copies that an earlier chezmoi source deployed
-to `~/.local/state/dotfiles/idd-skill-aside/`, does the same with a payload that
-the installer refuses, and deletes nothing. It never binds a session. When
-activation reports `binding-required`, the agent runs
-`idd-onboard --distribution bind`, which this setup deploys to `~/.local/bin`.
+to `~/.local/state/dotfiles/idd-skill-aside/` and deletes nothing. With
+`--fresh`, it does the same with a payload that the installer keeps refusing. It
+never binds a session. When activation reports `binding-required`, the agent
+runs `idd-onboard --distribution bind`, which this setup deploys to
+`~/.local/bin`.
 
 **Precedence rule**: project-level instructions always take
 precedence over the user-global file. Each shared-template body opens
