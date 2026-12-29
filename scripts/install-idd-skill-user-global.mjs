@@ -27,6 +27,7 @@
 //   --fresh           move the whole old payload aside, also one that looks
 //                     sound, for a state that the installer keeps refusing;
 //                     every session then has to bind again
+//   --check-node      only exit 0 when this Node.js is supported (wrappers)
 //   --source <repo>   clone from this URL or path instead of GitHub (tests)
 //   --pin <file>      read this pin record instead of the repository's (tests)
 import { spawn } from 'node:child_process';
@@ -230,15 +231,17 @@ function childEnv(extra) {
   return env;
 }
 
-// A signal ends the running child and becomes an ordinary failure, so that the
-// moved copies go back and the clone is deleted before the script ends.
-let child = null;
+// A signal becomes an ordinary failure, so that the moved copies go back and the
+// clone is deleted before the script ends. It ends a running Git. An upstream
+// CLI runs in its own process group and finishes its step first, which takes
+// seconds, because a killed one leaves its lock behind.
+let runningGit = null;
 let interrupted = null;
 function catchSignals() {
   for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
     process.on(signal, () => {
       interrupted = signal;
-      child?.kill(signal);
+      runningGit?.kill(signal);
     });
   }
 }
@@ -246,7 +249,13 @@ function catchSignals() {
 function run(command, args, options) {
   return new Promise((done, fail) => {
     const output = { stdout: '', stderr: '' };
-    child = spawn(command, args, { stdio: ['ignore', 'pipe', 'pipe'], ...options });
+    const child = spawn(command, args, {
+      stdio: ['ignore', 'pipe', 'pipe'],
+      detached: command !== 'git',
+      windowsHide: true,
+      ...options,
+    });
+    if (command === 'git') runningGit = child;
     for (const name of ['stdout', 'stderr']) {
       child[name].setEncoding('utf8').on('data', (text) => {
         output[name] += text;
@@ -255,7 +264,7 @@ function run(command, args, options) {
     child.on('error', (error) => fail(new Stop(`cannot run ${command}: ${error.message}`)));
     child.on('close', (status) => done({ status, ...output }));
   }).finally(() => {
-    child = null;
+    runningGit = null;
   });
 }
 
@@ -339,6 +348,7 @@ async function main() {
     options: {
       'dry-run': { type: 'boolean', default: false },
       fresh: { type: 'boolean', default: false },
+      'check-node': { type: 'boolean', default: false },
       source: { type: 'string', default: 'https://github.com/kurone-kito/idd-skill.git' },
       pin: {
         type: 'string',
@@ -352,6 +362,7 @@ async function main() {
   if (!meetsNodeFloor(process.versions.node)) {
     throw new Stop(`needs Node.js ${NODE_FLOOR} (found: v${process.versions.node})`);
   }
+  if (values['check-node']) return;
   const pin = JSON.parse(readFileSync(values.pin, 'utf8'));
   const home = resolveHome();
   let moves = planMoves(home, { fresh: values.fresh });
@@ -404,7 +415,7 @@ async function main() {
       undo();
       // Not done by itself: the refusal can also mean that another session
       // holds the lock of a healthy payload.
-      if (!values.fresh && stat(join(home, ...DATA_ROOT))) {
+      if (!values.fresh && !interrupted && stat(join(home, ...DATA_ROOT))) {
         error.message += `\nIf this repeats while no other session installs or prepares, start over with: node "${fileURLToPath(import.meta.url)}" --fresh`;
       }
       throw error;

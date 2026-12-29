@@ -21,11 +21,18 @@ fi
 
 # The mise install (50) may have added Node.js during this same apply, before
 # any shell put it on PATH.
-node="$(mise which node 2>/dev/null || command -v node || true)"
+# chezmoi sets CHEZMOI_SOURCE_DIR, the home/ directory, for its scripts.
+script="$CHEZMOI_SOURCE_DIR/../scripts/install-idd-skill-user-global.mjs"
+node=""
+for candidate in "$(mise which node 2>/dev/null || true)" "$(command -v node || true)"; do
+  [ -n "$candidate" ] || continue
+  node="$candidate"
+  # The first supported one wins. With none, the last one prints the reason.
+  if "$candidate" "$script" --check-node >/dev/null 2>&1; then break; fi
+done
 if [ -z "$node" ]; then
   echo "idd-skill: Node.js is required to install the user-global payload." >&2
   exit 1
 fi
 
-# chezmoi sets CHEZMOI_SOURCE_DIR, the home/ directory, for its scripts.
-exec "$node" "$CHEZMOI_SOURCE_DIR/../scripts/install-idd-skill-user-global.mjs"
+exec "$node" "$script"

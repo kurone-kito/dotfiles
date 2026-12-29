@@ -45,8 +45,9 @@ if (args.includes('--install-user-global') && process.env.FAKE_REFUSE) {
   process.exit(1);
 }
 if (args.includes('prepare') && process.env.FAKE_PREPARE_FAILS) process.exit(1);
-if (args.includes('prepare') && process.env.FAKE_PREPARE_HANGS) {
-  await new Promise((done) => setTimeout(done, 60_000));
+if (args.includes('prepare') && process.env.FAKE_PREPARE_SLOW) {
+  await new Promise((done) => setTimeout(done, 2000));
+  appendFileSync(`${process.env.HOME}/calls`, 'finished\n');
 }
 if (args.includes('--install-user-global')) mkdirSync(`${root}/9.9.9`, { recursive: true });
 if (args.includes('inspect')) {
@@ -273,22 +274,29 @@ move_failing_with() {
   refute_output --partial '--install-user-global'
 }
 
-@test "a signal during prepare puts the old payload back and deletes the clone" {
+@test "a signal lets prepare finish, puts the old payload back and deletes the clone" {
   make_upstream
   put "$DATA_ROOT/0.18.0/payload" payload
   mkdir "$BATS_TEST_TMPDIR/tmp"
-  TMPDIR="$BATS_TEST_TMPDIR/tmp" FAKE_PREPARE_HANGS=1 \
+  # Job control gives the script a process group of its own.
+  set -m
+  TMPDIR="$BATS_TEST_TMPDIR/tmp" FAKE_PREPARE_SLOW=1 \
     node "$INSTALL" --source "file://$UPSTREAM" --pin "$FAKE_PIN" 2> "$BATS_TEST_TMPDIR/stderr" 3>&- &
   local pid=$! tries=0 status=0
+  set +m
   until [ -e "$HOME/calls" ] || [ "$tries" -ge 100 ]; do
     sleep 0.1
     tries=$((tries + 1))
   done
   [ ! -e "$DATA_ROOT" ]
-  kill -TERM "$pid"
+  # To the whole group, as Ctrl+C does.
+  kill -TERM -- "-$pid"
   wait "$pid" || status=$?
   [ "$status" -eq 1 ]
   assert_file_contains "$BATS_TEST_TMPDIR/stderr" 'prepare was interrupted (SIGTERM)'
+  run cat "$HOME/calls"
+  assert_line --index 1 finished
+  refute_output --partial '--install-user-global'
   [ "$(cat "$DATA_ROOT/0.18.0/payload")" = payload ]
   [ -z "$(ls -A "$BATS_TEST_TMPDIR/tmp")" ]
 }
@@ -565,6 +573,19 @@ render_wrapper() {
   assert_output "$BATS_TEST_TMPDIR/it's あ here/home/../scripts/install-idd-skill-user-global.mjs"
 }
 
+@test "the POSIX wrapper takes the supported Node.js when mise has another one" {
+  render_wrapper sh > "$BATS_TEST_TMPDIR/wrapper.sh"
+  local bin="$BATS_TEST_TMPDIR/bin"
+  mkdir -p "$bin"
+  printf '#!/bin/sh\nexit 1\n' > "$BATS_TEST_TMPDIR/old-node"
+  printf '#!/bin/sh\necho "%s"\n' "$BATS_TEST_TMPDIR/old-node" > "$bin/mise"
+  printf '#!/bin/sh\necho "supported $#"\n' > "$bin/node"
+  chmod +x "$bin/node" "$bin/mise" "$BATS_TEST_TMPDIR/old-node"
+  run env PATH="$bin:/usr/bin:/bin" CHEZMOI_SOURCE_DIR=/source/home bash "$BATS_TEST_TMPDIR/wrapper.sh"
+  assert_success
+  assert_output 'supported 1'
+}
+
 @test "the POSIX wrapper skips the payload when neither Node.js nor mise exists" {
   render_wrapper sh > "$BATS_TEST_TMPDIR/wrapper.sh"
   assert_file_contains "$BATS_TEST_TMPDIR/wrapper.sh" '^# Node.js source: found '
@@ -578,7 +599,7 @@ render_wrapper() {
   render_wrapper ps1 > "$BATS_TEST_TMPDIR/wrapper.ps1"
   run cat "$BATS_TEST_TMPDIR/wrapper.ps1"
   assert_line "# idd-skill pin: $(jq -r '.upstream | "\(.tag) \(.tagObject) \(.commit)"' "$PIN")"
-  assert_line '& $node "$env:CHEZMOI_SOURCE_DIR/../scripts/install-idd-skill-user-global.mjs"'
+  assert_line '$script = "$env:CHEZMOI_SOURCE_DIR/../scripts/install-idd-skill-user-global.mjs"'
   # Windows PowerShell 5.1 would garble any other byte in a script without a BOM.
   run env LC_ALL=C grep -n '[^ -~]' "$BATS_TEST_TMPDIR/wrapper.ps1"
   assert_failure 1

@@ -16,16 +16,15 @@ if (-not (Get-Command node, mise -CommandType Application -ErrorAction SilentlyC
 
 # The mise install (50) may have added Node.js during this same apply, before
 # any shell put it on PATH.
-$node = $null
+$candidates = @()
 if (Get-Command mise -ErrorAction SilentlyContinue) {
-  $node = & mise which node 2>$null
+  $candidates += & mise which node 2>$null
 }
+$candidates += (Get-Command node -CommandType Application -ErrorAction SilentlyContinue |
+  Select-Object -First 1).Source
 # Windows PowerShell 5.1 can garble a non-ASCII path in the output of mise.
-if (-not $node -or -not (Test-Path -LiteralPath $node)) {
-  $node = (Get-Command node -CommandType Application -ErrorAction SilentlyContinue |
-    Select-Object -First 1).Source
-}
-if (-not $node) {
+$candidates = @($candidates | Where-Object { $_ -and (Test-Path -LiteralPath $_) })
+if (-not $candidates) {
   [Console]::Error.WriteLine('idd-skill: Node.js is required to install the user-global payload.')
   exit 1
 }
@@ -33,8 +32,19 @@ if (-not $node) {
 # chezmoi sets CHEZMOI_SOURCE_DIR, the home/ directory, for its scripts. The
 # path is not rendered here, because Windows PowerShell 5.1 reads a script
 # without a BOM in the ANSI code page and would garble a non-ASCII one.
-# With Stop, a node that cannot start fails here. Otherwise the script would
-# exit with the status of an earlier command.
+$script = "$env:CHEZMOI_SOURCE_DIR/../scripts/install-idd-skill-user-global.mjs"
+# With Stop, a node that cannot start raises an error. Otherwise the script
+# would go on with the status of an earlier command.
 $ErrorActionPreference = 'Stop'
-& $node "$env:CHEZMOI_SOURCE_DIR/../scripts/install-idd-skill-user-global.mjs"
+foreach ($candidate in $candidates) {
+  $node = $candidate
+  # The first supported one wins. With none, the last one prints the reason.
+  try {
+    & $node $script --check-node *> $null
+    if ($LASTEXITCODE -eq 0) { break }
+  } catch {
+    continue
+  }
+}
+& $node $script
 exit $LASTEXITCODE
