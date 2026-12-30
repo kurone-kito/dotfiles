@@ -399,3 +399,127 @@ Describe 'secret-status.ps1 DRIFT detection' -Skip:($IsWindows -ne $false) {
     $r.Output | Should -Match 'DRIFT'
   }
 }
+
+Describe 'secret-status.ps1 DRIFT detection on Windows' -Skip:($IsWindows -eq $false) {
+  BeforeAll {
+    $script:WinStatePath = Join-Path $HomeDir '.config\chezmoi\windows-state.json'
+    $script:StateHelper = Join-Path (Split-Path -Parent $script:ScriptPath) 'executable_secret-deploy-state.ps1'
+    # The shell running Pester, so that the 5.1 job runs the script in 5.1.
+    $script:Shell = (Get-Process -Id $PID).Path
+    # The manifest spelling: chezmoi's homeDir keeps forward slashes and the
+    # template appends the rest with backslashes.
+    $script:ForwardHome = $HomeDir.Replace('\', '/')
+
+    function script:Write-UserOnlyFile {
+      param([string]$Path, [string]$Value)
+      Set-Content -LiteralPath $Path -Value $Value
+      $me = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+      & icacls $Path /inheritance:r /grant:r "*${me}:(F)" | Out-Null
+    }
+
+    # Records through the real helper, as the deploy scripts do.
+    function script:Add-StateRecord {
+      param([string]$Category, [string]$Name, [string]$Path)
+      & $script:StateHelper record $Category $Name $Path | Out-Null
+    }
+
+    function script:Get-StatusRow {
+      param([string]$CategoriesJson)
+      $body = @{
+        version    = 1
+        manager    = 'bitwarden'
+        os         = 'windows'
+        homeDir    = $script:ForwardHome
+        ghqRoot    = ''
+        categories = $CategoriesJson | ConvertFrom-Json
+      } | ConvertTo-Json -Depth 5
+      Set-Content -LiteralPath $script:Manifest -Value $body
+      $ErrorActionPreference = 'Continue'
+      $out = & $script:Shell -NoLogo -NoProfile -ExecutionPolicy Bypass `
+        -File $script:ScriptPath -Manifest $script:Manifest -Json
+      (($out -join "`n") | ConvertFrom-Json).rows
+    }
+
+    function script:Get-FileCategories {
+      param([string]$AbsPath)
+      '{"gpg":[],"sshKeys":[],"sshHosts":[],"envFiles":[],"secretFiles":[' +
+      "{`"label`":`"s`",`"absPath`":`"$($AbsPath.Replace('\', '\\'))`"}]}"
+    }
+  }
+
+  BeforeEach {
+    $env:SECRET_DEPLOY_STATE = $script:WinStatePath
+  }
+
+  AfterEach {
+    Remove-Item -LiteralPath $script:WinStatePath -ErrorAction SilentlyContinue
+    Remove-Item Env:SECRET_DEPLOY_STATE -ErrorAction SilentlyContinue
+  }
+
+  It 'keeps an unchanged secret file OK when the separators differ' {
+    $native = Join-Path $HomeDir 'win-ok.txt'
+    Write-UserOnlyFile -Path $native -Value 'deployed'
+    Add-StateRecord secretFile s $native
+
+    $row = Get-StatusRow (Get-FileCategories "$script:ForwardHome\win-ok.txt")
+
+    $row.status | Should -BeExactly 'OK'
+  }
+
+  It 'reports DRIFT for an edited secret file when the <Name> differ' -ForEach @(
+    @{ Name = 'separators'; ToManifest = { param($p) $p.Replace('\', '/') } }
+    @{ Name = 'mixed separators'; ToManifest = { param($p) "$script:ForwardHome\win-edit.txt" } }
+    @{ Name = 'letter case'; ToManifest = { param($p) $p.ToUpperInvariant().Replace('\', '/') } }
+  ) {
+    $native = Join-Path $HomeDir 'win-edit.txt'
+    Write-UserOnlyFile -Path $native -Value 'deployed'
+    Add-StateRecord secretFile s $native
+    Add-Content -LiteralPath $native -Value 'edited'
+
+    $row = Get-StatusRow (Get-FileCategories (& $ToManifest $native))
+
+    $row.status | Should -BeExactly 'DRIFT'
+  }
+
+  It 'reads a state file that records forward slashes' {
+    $native = Join-Path $HomeDir 'win-forward.txt'
+    Write-UserOnlyFile -Path $native -Value 'deployed'
+    Add-StateRecord secretFile s $native.Replace('\', '/')
+    Add-Content -LiteralPath $native -Value 'edited'
+
+    $row = Get-StatusRow (Get-FileCategories $native)
+
+    $row.status | Should -BeExactly 'DRIFT'
+  }
+
+  It 'takes the later record when two spellings of one file are recorded' {
+    $native = Join-Path $HomeDir 'win-twice.txt'
+    Write-UserOnlyFile -Path $native -Value 'first'
+    Add-StateRecord secretFile s $native.Replace('\', '/')
+    Set-Content -LiteralPath $native -Value 'second'
+    Add-StateRecord secretFile s $native
+
+    $row = Get-StatusRow (Get-FileCategories $native)
+
+    $row.status | Should -BeExactly 'OK'
+  }
+
+  It 'reports DRIFT for an edited SSH <Which> key' -ForEach @(
+    @{ Which = 'private'; File = 'id_drift' }
+    @{ Which = 'public'; File = 'id_drift.pub' }
+  ) {
+    $private = Join-Path $HomeDir '.ssh\id_drift'
+    Write-UserOnlyFile -Path $private -Value 'private'
+    Write-UserOnlyFile -Path "$private.pub" -Value 'public'
+    Add-StateRecord sshKey k $private
+    Add-StateRecord sshKey k.pub "$private.pub"
+    Add-Content -LiteralPath (Join-Path $HomeDir ".ssh\$File") -Value 'edited'
+    $manifestPath = "$script:ForwardHome\.ssh\id_drift".Replace('\', '\\')
+
+    $row = Get-StatusRow ('{"gpg":[],"sshHosts":[],"secretFiles":[],"envFiles":[],"sshKeys":[' +
+      "{`"label`":`"k`",`"privatePath`":`"$manifestPath`",`"publicPath`":`"$manifestPath.pub`"}]}")
+
+    $row.status | Should -BeExactly 'DRIFT'
+    $row.note | Should -Match "$Which key content changed"
+  }
+}
