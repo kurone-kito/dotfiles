@@ -740,29 +740,33 @@ token_item = "github-pat"
    On Windows (PowerShell, no admin required):
 
    ```powershell
-   $dir = "$env:USERPROFILE\.config\chezmoi\secrets"
-   $me = [System.Security.Principal.WindowsIdentity]::GetCurrent().User
-   $acl = New-Object System.Security.AccessControl.DirectorySecurity
-   $acl.SetAccessRuleProtection($true, $false)
-   $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule(
-         $me, 'FullControl', 'ContainerInherit, ObjectInherit', 'None', 'Allow')))
-   $target = New-Object System.IO.DirectoryInfo $dir
-   if ($PSVersionTable.PSEdition -eq 'Core') {
-     [System.IO.FileSystemAclExtensions]::SetAccessControl($target, $acl)
-   } else {
-     $target.SetAccessControl($acl)
-   }
-   function Reset-ChildAcl($parent) {
-     foreach ($item in Get-ChildItem -LiteralPath $parent -Force) {
-       if ($item.Attributes -band [System.IO.FileAttributes]::ReparsePoint) {
-         continue
-       }
-       icacls $item.FullName /reset /q | Out-Null
-       if ($LASTEXITCODE -ne 0) { Write-Warning "Not reset: $($item.FullName)" }
-       if ($item.PSIsContainer) { Reset-ChildAcl $item.FullName }
+   & {
+     $ErrorActionPreference = 'Stop'
+     $dir = "$env:USERPROFILE\.config\chezmoi\secrets"
+     $me = [System.Security.Principal.WindowsIdentity]::GetCurrent().User
+     $acl = New-Object System.Security.AccessControl.DirectorySecurity
+     $acl.SetAccessRuleProtection($true, $false)
+     $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule(
+           $me, 'FullControl', 'ContainerInherit, ObjectInherit', 'None', 'Allow')))
+     $target = New-Object System.IO.DirectoryInfo $dir
+     if ($PSVersionTable.PSEdition -eq 'Core') {
+       [System.IO.FileSystemAclExtensions]::SetAccessControl($target, $acl)
+     } else {
+       $target.SetAccessControl($acl)
      }
+     function Reset-ChildAcl($parent) {
+       foreach ($item in Get-ChildItem -LiteralPath $parent -Force) {
+         if ($item.Attributes -band [System.IO.FileAttributes]::ReparsePoint) {
+           continue
+         }
+         icacls $item.FullName /reset /q | Out-Null
+         if ($LASTEXITCODE -ne 0) { $item.FullName }
+         if ($item.PSIsContainer) { Reset-ChildAcl $item.FullName }
+       }
+     }
+     $failed = @(Reset-ChildAcl $dir)
+     if ($failed) { throw "Not reset: $($failed -join ', ')" }
    }
-   Reset-ChildAcl $dir
    ```
 
    This leaves only your account on the directory, and makes everything
@@ -770,6 +774,8 @@ token_item = "github-pat"
    write, and only then resets the files, so they never pick up wider
    permissions. It skips symbolic links and junctions, whose targets may
    be outside the directory; `icacls /reset /t` would follow a junction.
+   If it ends with an error, the directory is not yet private: fix the cause
+   and run it again before `chezmoi apply`.
 
 4. Run `chezmoi apply` as normal.
 
