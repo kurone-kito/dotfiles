@@ -120,6 +120,10 @@ if (args.includes('inspect')) {
 }
 
 AfterAll {
+  # Git writes its objects read-only, and Pester cannot remove such a file from
+  # TestDrive on Windows.
+  Get-ChildItem -LiteralPath (Join-Path $TestDrive 'upstream') -Recurse -Force -File |
+    ForEach-Object { $_.IsReadOnly = $false }
   foreach ($name in $script:SavedEnv.Keys) {
     if ($null -eq $script:SavedEnv[$name]) {
       Remove-Item -LiteralPath "Env:$name" -ErrorAction SilentlyContinue
