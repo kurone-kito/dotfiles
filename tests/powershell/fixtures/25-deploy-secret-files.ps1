@@ -48,6 +48,7 @@ if (-not (Test-Path $targetDir)) {
 [default]
 aws_access_key_id = AKIAEXAMPLE
 aws_secret_access_key = wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY
+
 '@ | Set-Content -Path $targetPath -NoNewline -Encoding UTF8
 
 & icacls $targetPath /inheritance:r /grant:r "${env:USERNAME}:(R,W)" 2>&1 | Out-Null
@@ -72,6 +73,7 @@ if (-not (Test-Path $targetDir)) {
 
 @'
 {"auths":{"registry.example.com":{"auth":"dXNlcjpwYXNz"}}}
+
 '@ | Set-Content -Path $targetPath -NoNewline -Encoding UTF8
 
 & icacls $targetPath /inheritance:r /grant:r "${env:USERNAME}:(R,W)" 2>&1 | Out-Null

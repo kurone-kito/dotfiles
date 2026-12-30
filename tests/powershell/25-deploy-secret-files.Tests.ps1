@@ -1,3 +1,7 @@
+BeforeDiscovery {
+  $script:HasChezmoi = [bool] (Get-Command chezmoi -ErrorAction SilentlyContinue)
+}
+
 BeforeAll {
   $script:Fixture = Join-Path (Join-Path $PSScriptRoot 'fixtures') '25-deploy-secret-files.ps1'
   $script:Template = Join-Path (Join-Path (Join-Path (Join-Path $PSScriptRoot '..') '..') 'home') `
@@ -25,6 +29,12 @@ Describe '25-deploy-secret-files template' {
 
     It 'secures parent directory permissions' {
       $script:TemplateContent | Should -Match 'icacls \$targetDir'
+    }
+
+    It 'keeps the here-string terminator on its own line' {
+      # A trim marker after the template call would join the terminator to
+      # the last line of an attachment that does not end in a newline.
+      $script:TemplateContent | Should -Not -Match "-\}\}\r?\n'@"
     }
 
     It 'wires Record-State for each secret file write' {
@@ -62,11 +72,70 @@ Describe '25-deploy-secret-files template' {
       $content | Should -Match '"auths"'
     }
 
+    It 'keeps the final newline of the attachment and adds no other' {
+      & $script:Fixture
+      $path = Join-Path (Join-Path $env:DOTFILES_TEST_HOME '.docker') 'config.json'
+      $content = Get-Content -Raw $path
+      $content | Should -BeExactly (
+        '{"auths":{"registry.example.com":{"auth":"dXNlcjpwYXNz"}}}' + "`n")
+    }
+
     It 'outputs deployment status for each entry' {
       $output = & $script:Fixture 6>&1 | Out-String
       $output | Should -Match '==> aws-credentials:'
       $output | Should -Match '==> docker-auth:'
       $output | Should -Match 'secret file deploy complete\.'
+    }
+  }
+
+  # Not on Windows: the "local" manager reads the file through powershell.exe
+  # there, which adds a newline of its own.
+  Context 'rendered template' -Skip:(-not $script:HasChezmoi -or $IsWindows -ne $false) {
+    BeforeEach {
+      $script:OriginalHome = $HOME
+      $script:TestHome = Join-Path $TestDrive 'rendered-home'
+      New-Item -ItemType Directory -Path $script:TestHome -Force | Out-Null
+      Set-Variable -Name HOME -Value $script:TestHome -Scope Global -Force
+      function global:icacls { $global:LASTEXITCODE = 0 }
+    }
+
+    AfterEach {
+      Set-Variable -Name HOME -Value $script:OriginalHome -Scope Global -Force
+      Remove-Item Function:\icacls -ErrorAction SilentlyContinue
+    }
+
+    It 'keeps several entries apart, with and without a final newline' {
+      $contents = [ordered]@{
+        'a-without' = "A=1`nB=2"
+        'b-with'    = "C=3`n"
+        'c-without' = 'D=4'
+      }
+      $secrets = Join-Path $TestDrive 'secrets'
+      $files = @{}
+      foreach ($label in $contents.Keys) {
+        $itemDir = Join-Path $secrets $label
+        New-Item -ItemType Directory -Path $itemDir -Force | Out-Null
+        [IO.File]::WriteAllText((Join-Path $itemDir 'content'), $contents[$label])
+        $files[$label] = @{ item = $label; target = "deployed/$label"; attachment = 'content' }
+      }
+      $config = Join-Path $TestDrive 'config.json'
+      $data = @{ data = @{ secret = @{ manager = 'local'; local_dir = $secrets; files = $files } } }
+      [IO.File]::WriteAllText($config, ($data | ConvertTo-Json -Depth 8))
+
+      $lines = & chezmoi execute-template --file $script:Template `
+        --config $config --config-format json `
+        --source (Split-Path -Parent $script:Template) --destination $script:TestHome
+      $LASTEXITCODE | Should -Be 0
+      $rendered = Join-Path $TestDrive 'rendered.ps1'
+      [IO.File]::WriteAllText($rendered, ($lines -join "`n"))
+
+      $output = & $rendered 6>&1 | Out-String
+
+      $output | Should -Match 'secret file deploy complete\.'
+      foreach ($label in $contents.Keys) {
+        $path = Join-Path (Join-Path $script:TestHome 'deployed') $label
+        [IO.File]::ReadAllText($path) | Should -BeExactly $contents[$label]
+      }
     }
   }
 }
