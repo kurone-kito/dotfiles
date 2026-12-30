@@ -17,9 +17,8 @@ Describe '70-deploy-env-files template' {
     Get-Content -Raw $script:Template | Should -Not -Match "-\}\}\r?\n'@"
   }
 
-  # Not on Windows: the "local" manager reads the file through powershell.exe
-  # there, which adds a newline of its own.
-  Context 'rendered template' -Skip:(-not $script:HasChezmoi -or $IsWindows -ne $false) {
+  # On Windows the "local" manager reads each file through powershell.exe.
+  Context 'rendered template' -Skip:(-not $script:HasChezmoi) {
     BeforeEach {
       # The script records each deployed file through a helper under $HOME, so
       # a real $HOME would get these test paths in its deploy state.
@@ -30,10 +29,20 @@ Describe '70-deploy-env-files template' {
       $global:DotfilesTestGhqRoot = Join-Path $TestDrive 'ghq'
       function global:mise { 'dotfiles-test-ghq' }
       function global:dotfiles-test-ghq { $global:DotfilesTestGhqRoot }
-      function global:icacls { $global:LASTEXITCODE = 0 }
+      # Records what each file holds when its permissions are restricted.
+      $global:DotfilesTestSeen = @{}
+      $global:DotfilesTestAclStatus = 0
+      function global:icacls {
+        if (Test-Path -LiteralPath $args[0] -PathType Leaf) {
+          $global:DotfilesTestSeen[$args[0]] = [IO.File]::ReadAllText($args[0])
+        }
+        $global:LASTEXITCODE = $global:DotfilesTestAclStatus
+      }
     }
 
     AfterEach {
+      Remove-Variable -Name DotfilesTestSeen, DotfilesTestAclStatus -Scope Global `
+        -ErrorAction SilentlyContinue
       Set-Variable -Name HOME -Value $script:OriginalHome -Scope Global -Force
       Remove-Item Function:\mise, Function:\dotfiles-test-ghq, Function:\icacls `
         -ErrorAction SilentlyContinue
@@ -77,6 +86,35 @@ Describe '70-deploy-env-files template' {
         $path = Join-Path $global:DotfilesTestGhqRoot "example.com/user/$label/.env"
         [IO.File]::ReadAllText($path) | Should -BeExactly $contents[$label]
       }
+    }
+
+    It 'restricts the file before it writes the content, and warns when that fails' {
+      $global:DotfilesTestAclStatus = 5
+      $secrets = Join-Path $TestDrive 'secrets-order'
+      $itemDir = Join-Path $secrets 'order'
+      New-Item -ItemType Directory -Path $itemDir -Force | Out-Null
+      [IO.File]::WriteAllText((Join-Path $itemDir '.env'), 'NEW=1')
+      $project = Join-Path $global:DotfilesTestGhqRoot 'example.com/user/order'
+      New-Item -ItemType Directory -Path $project -Force | Out-Null
+      $config = Join-Path $TestDrive 'config-order.json'
+      $data = @{ data = @{
+          secret = @{ manager = 'local'; local_dir = $secrets }
+          env    = @{ deploy = @{ order = @{ repo = 'example.com/user/order'; item = 'order' } } }
+        } }
+      [IO.File]::WriteAllText($config, ($data | ConvertTo-Json -Depth 8))
+      $lines = & chezmoi execute-template --file $script:Template `
+        --config $config --config-format json `
+        --source $script:RepoHome --destination $script:TestHome
+      $LASTEXITCODE | Should -Be 0
+      $rendered = Join-Path $TestDrive 'rendered-order.ps1'
+      [IO.File]::WriteAllText($rendered, ($lines -join "`n"))
+
+      $output = & $rendered 3>&1 6>&1 | Out-String -Width 4096
+
+      $output | Should -Match 'Failed to restrict permissions on'
+      @($global:DotfilesTestSeen.Values).Count | Should -Be 1
+      @($global:DotfilesTestSeen.Values)[0] | Should -BeExactly ''
+      [IO.File]::ReadAllText((Join-Path $project '.env')) | Should -BeExactly 'NEW=1'
     }
   }
 }

@@ -88,20 +88,54 @@ Describe '25-deploy-secret-files template' {
     }
   }
 
-  # Not on Windows: the "local" manager reads the file through powershell.exe
-  # there, which adds a newline of its own.
-  Context 'rendered template' -Skip:(-not $script:HasChezmoi -or $IsWindows -ne $false) {
+  # On Windows the "local" manager reads each file through powershell.exe.
+  Context 'rendered template' -Skip:(-not $script:HasChezmoi) {
     BeforeEach {
       $script:OriginalHome = $HOME
       $script:TestHome = Join-Path $TestDrive 'rendered-home'
       New-Item -ItemType Directory -Path $script:TestHome -Force | Out-Null
       Set-Variable -Name HOME -Value $script:TestHome -Scope Global -Force
-      function global:icacls { $global:LASTEXITCODE = 0 }
+      # Records what each file holds when its permissions are restricted.
+      $global:DotfilesTestSeen = @{}
+      $global:DotfilesTestAclStatus = 0
+      function global:icacls {
+        if (Test-Path -LiteralPath $args[0] -PathType Leaf) {
+          $global:DotfilesTestSeen[$args[0]] = [IO.File]::ReadAllText($args[0])
+        }
+        $global:LASTEXITCODE = $global:DotfilesTestAclStatus
+      }
     }
 
     AfterEach {
+      Remove-Variable -Name DotfilesTestSeen, DotfilesTestAclStatus -Scope Global `
+        -ErrorAction SilentlyContinue
       Set-Variable -Name HOME -Value $script:OriginalHome -Scope Global -Force
       Remove-Item Function:\icacls -ErrorAction SilentlyContinue
+    }
+
+    BeforeAll {
+      # Renders the template with one "local" entry for each content.
+      function script:New-RenderedScript([System.Collections.IDictionary] $Contents) {
+        $secrets = Join-Path $TestDrive 'secrets'
+        $files = @{}
+        foreach ($label in $Contents.Keys) {
+          $itemDir = Join-Path $secrets $label
+          New-Item -ItemType Directory -Path $itemDir -Force | Out-Null
+          [IO.File]::WriteAllText((Join-Path $itemDir 'content'), $Contents[$label])
+          $files[$label] = @{ item = $label; target = "deployed/$label"; attachment = 'content' }
+        }
+        $config = Join-Path $TestDrive 'config.json'
+        $data = @{ data = @{ secret = @{ manager = 'local'; local_dir = $secrets; files = $files } } }
+        [IO.File]::WriteAllText($config, ($data | ConvertTo-Json -Depth 8))
+
+        $lines = & chezmoi execute-template --file $script:Template `
+          --config $config --config-format json `
+          --source (Split-Path -Parent $script:Template) --destination $script:TestHome
+        $LASTEXITCODE | Should -Be 0
+        $rendered = Join-Path $TestDrive 'rendered.ps1'
+        [IO.File]::WriteAllText($rendered, ($lines -join "`n"))
+        $rendered
+      }
     }
 
     It 'keeps several entries apart, with and without a final newline' {
@@ -110,24 +144,7 @@ Describe '25-deploy-secret-files template' {
         'b-with'    = "C=3`n"
         'c-without' = 'D=4'
       }
-      $secrets = Join-Path $TestDrive 'secrets'
-      $files = @{}
-      foreach ($label in $contents.Keys) {
-        $itemDir = Join-Path $secrets $label
-        New-Item -ItemType Directory -Path $itemDir -Force | Out-Null
-        [IO.File]::WriteAllText((Join-Path $itemDir 'content'), $contents[$label])
-        $files[$label] = @{ item = $label; target = "deployed/$label"; attachment = 'content' }
-      }
-      $config = Join-Path $TestDrive 'config.json'
-      $data = @{ data = @{ secret = @{ manager = 'local'; local_dir = $secrets; files = $files } } }
-      [IO.File]::WriteAllText($config, ($data | ConvertTo-Json -Depth 8))
-
-      $lines = & chezmoi execute-template --file $script:Template `
-        --config $config --config-format json `
-        --source (Split-Path -Parent $script:Template) --destination $script:TestHome
-      $LASTEXITCODE | Should -Be 0
-      $rendered = Join-Path $TestDrive 'rendered.ps1'
-      [IO.File]::WriteAllText($rendered, ($lines -join "`n"))
+      $rendered = New-RenderedScript $contents
 
       $output = & $rendered 6>&1 | Out-String
 
@@ -136,6 +153,35 @@ Describe '25-deploy-secret-files template' {
         $path = Join-Path (Join-Path $script:TestHome 'deployed') $label
         [IO.File]::ReadAllText($path) | Should -BeExactly $contents[$label]
       }
+    }
+
+    It 'restricts a new and an existing file before it writes the content' {
+      $deployed = Join-Path $script:TestHome 'deployed'
+      New-Item -ItemType Directory -Path $deployed -Force | Out-Null
+      Remove-Item -LiteralPath (Join-Path $deployed 'fresh') -ErrorAction SilentlyContinue
+      [IO.File]::WriteAllText((Join-Path $deployed 'existing'), 'OLD=1')
+      $rendered = New-RenderedScript ([ordered]@{ existing = 'NEW=1'; fresh = 'NEW=1' })
+
+      & $rendered 6>&1 | Out-Null
+
+      $seen = @{}
+      foreach ($path in $global:DotfilesTestSeen.Keys) {
+        $seen[(Split-Path -Leaf $path)] = $global:DotfilesTestSeen[$path]
+      }
+      $seen['existing'] | Should -BeExactly 'OLD=1'
+      $seen.ContainsKey('fresh') | Should -BeTrue
+      $seen['fresh'] | Should -BeExactly ''
+    }
+
+    It 'warns and still writes when icacls fails' {
+      $global:DotfilesTestAclStatus = 5
+      $rendered = New-RenderedScript ([ordered]@{ denied = 'A=1' })
+
+      $output = & $rendered 3>&1 6>&1 | Out-String -Width 4096
+
+      $output | Should -Match 'Failed to restrict permissions on .*denied'
+      [IO.File]::ReadAllText((Join-Path (Join-Path $script:TestHome 'deployed') 'denied')) |
+        Should -BeExactly 'A=1'
     }
   }
 }

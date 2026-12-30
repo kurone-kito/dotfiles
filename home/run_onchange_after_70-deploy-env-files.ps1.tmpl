@@ -48,6 +48,16 @@ if (-not (Test-Path $targetDir)) {
     Write-Host "  warn: .gitignore not found in {{ $entry.repo }}"
   }
 
+  # Create the file and restrict it to the current user (no admin elevation
+  # required) before the content goes in.
+  if (-not (Test-Path -LiteralPath $targetPath)) {
+    New-Item -ItemType File -Path $targetPath | Out-Null
+  }
+  & icacls $targetPath /inheritance:r /grant:r "${env:USERNAME}:(R,W)" 2>&1 | Out-Null
+  if ($LASTEXITCODE -ne 0) {
+    Write-Warning "Failed to restrict permissions on ${targetPath} (icacls exit code: $LASTEXITCODE)"
+  }
+
   # The template call has no trailing trim marker, so the closing '@ always
   # gets a line of its own, also when the attachment does not end in a
   # newline. PowerShell drops the line break before '@, which leaves the
@@ -55,9 +65,6 @@ if (-not (Test-Path $targetDir)) {
   @'
 {{ template "get-secret-attachment" dict "item" $entry.item "filename" $attachment "ctx" $ }}
 '@ | Set-Content -Path $targetPath -NoNewline -Encoding UTF8
-
-  # Restrict to current user only (no admin elevation required)
-  & icacls $targetPath /inheritance:r /grant:r "${env:USERNAME}:(R,W)" 2>&1 | Out-Null
   Write-Host "  done: deployed (user-only access)"
   Record-State -Category 'envFile' -Name '{{ $key }}' -Path $targetPath
 }
