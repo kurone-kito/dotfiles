@@ -98,12 +98,13 @@ Describe '25-deploy-secret-files template' {
       # Records what each file holds when its permissions are restricted.
       $global:DotfilesTestSeen = @{}
       $global:DotfilesTestAclFails = $false
-      function global:Set-Acl {
-        [CmdletBinding()]
-        param([string]$LiteralPath, $AclObject)
-        $global:DotfilesTestSeen[$LiteralPath] = [IO.File]::ReadAllText($LiteralPath)
+      function global:Test-DaclStub {
+        param([string]$Path, $Acl)
+        $global:DotfilesTestSeen[$Path] = [IO.File]::ReadAllText($Path)
         if ($global:DotfilesTestAclFails) { throw 'refused by the test' }
       }
+      # An alias takes precedence over the script's own Set-FileDacl.
+      Set-Alias -Name Set-FileDacl -Value Test-DaclStub -Scope Global
       # The script restricts a directory that it creates with icacls.
       function global:icacls { $global:LASTEXITCODE = 0 }
     }
@@ -112,7 +113,8 @@ Describe '25-deploy-secret-files template' {
       Remove-Variable -Name DotfilesTestSeen, DotfilesTestAclFails -Scope Global `
         -ErrorAction SilentlyContinue
       Set-Variable -Name HOME -Value $script:OriginalHome -Scope Global -Force
-      Remove-Item Function:\icacls, Function:\Set-Acl -ErrorAction SilentlyContinue
+      Remove-Item Function:\icacls, Function:\Test-DaclStub, Alias:\Set-FileDacl `
+        -ErrorAction SilentlyContinue
     }
 
     BeforeAll {
@@ -194,9 +196,9 @@ Describe '25-deploy-secret-files template' {
 
       BeforeEach {
         # The mocks of the enclosing block go, so the script changes real ACLs.
-        Remove-Item Function:\icacls, Function:\Set-Acl
+        Remove-Item Function:\icacls, Function:\Test-DaclStub, Alias:\Set-FileDacl
         (Get-Command icacls).CommandType | Should -Be 'Application'
-        (Get-Command Set-Acl).CommandType | Should -Be 'Cmdlet'
+        Get-Command Set-FileDacl -ErrorAction SilentlyContinue | Should -BeNullOrEmpty
       }
 
       It 'leaves only the current user on a new file' {
@@ -224,6 +226,32 @@ Describe '25-deploy-secret-files template' {
         & $rendered 6>&1 | Out-Null
 
         [IO.File]::ReadAllText($path) | Should -BeExactly 'NEW=1'
+        Test-UserOnlyAcl -Path $path
+      }
+
+      It 'deploys a second time without a warning' {
+        $path = Join-Path (Join-Path $script:TestHome 'deployed') 'acl-twice'
+
+        $rendered = New-RenderedScript @{ 'acl-twice' = 'NEW=1' }
+        & $rendered 6>&1 | Out-Null
+        $warnings = @(& $rendered 3>&1 6>&1 |
+            Where-Object { $_ -is [System.Management.Automation.WarningRecord] })
+
+        $warnings | Should -BeNullOrEmpty
+        [IO.File]::ReadAllText($path) | Should -BeExactly 'NEW=1'
+        Test-UserOnlyAcl -Path $path
+      }
+
+      It 'removes a grant added to a file it had already restricted' {
+        $path = Join-Path (Join-Path $script:TestHome 'deployed') 'acl-again'
+
+        $rendered = New-RenderedScript @{ 'acl-again' = 'NEW=1' }
+        & $rendered 6>&1 | Out-Null
+        & icacls $path /grant '*S-1-5-32-545:(R)' | Out-Null
+        $warnings = @(& $rendered 3>&1 6>&1 |
+            Where-Object { $_ -is [System.Management.Automation.WarningRecord] })
+
+        $warnings | Should -BeNullOrEmpty
         Test-UserOnlyAcl -Path $path
       }
 
