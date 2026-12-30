@@ -7,8 +7,7 @@ body:
     attributes:
       value: |
         Thanks for opening an IDD-ready task. Issues filed through this
-        form follow the same schema the
-        [`issue-authoring` companion](../../home/dot_claude/skills/issue-authoring/SKILL.md)
+        form follow the same schema the `issue-authoring` companion
         produces, so a fresh IDD discover run can claim and execute
         them without back-and-forth.
 

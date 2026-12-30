@@ -23,4 +23,11 @@ if ! node -e "const [a, b, c] = process.versions.node.split('.').map(Number); pr
   exit 1
 fi
 
+# Git Bash can take HOME from another drive, but chezmoi deploys to USERPROFILE
+# on Windows, so the upstream CLI must look there, as with the .ps1 twin.
+if [ "${OS-}" = Windows_NT ] && [ -n "${USERPROFILE-}" ]; then
+  HOME="$USERPROFILE"
+  export HOME
+fi
+
 exec npx --yes --package "https://codeload.github.com/kurone-kito/idd-skill/tar.gz/b14123a12aef46366d59e7569b222c89170efbbf" idd-effective-config "$@"

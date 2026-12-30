@@ -8,6 +8,7 @@ BeforeDiscovery {
   $script:Twins = @(
     'executable_idd-activation.ps1'
     'executable_idd-effective-config.ps1'
+    'executable_idd-onboard.ps1'
   )
 }
 
@@ -16,7 +17,7 @@ BeforeAll {
   $script:PwshExe = (Get-Process -Id $PID).Path
   $script:UpstreamCommit = 'b14123a12aef46366d59e7569b222c89170efbbf'
   # The twins for the run phase. The BeforeDiscovery list is not a reliable run-time value.
-  $script:Twins = @('executable_idd-activation.ps1', 'executable_idd-effective-config.ps1')
+  $script:Twins = @('executable_idd-activation.ps1', 'executable_idd-effective-config.ps1', 'executable_idd-onboard.ps1')
   # The Node.js floor witnesses: kind<TAB>version<TAB>clause, comment lines start with #.
   $script:FloorRows = @(Get-Content -LiteralPath (Join-Path $PSScriptRoot '../bash/fixtures/idd-node-floor.tsv') |
     Where-Object { $_ -notmatch '^#' } |
@@ -33,7 +34,7 @@ Describe 'user-global IDD activation helper twins' {
   It '<_> invokes the v0.21.0 release commit' -ForEach $script:Twins {
     $helper = ($_ -replace '^executable_', '') -replace '\.ps1$', ''
     $wrapper = Join-Path $script:BinDir $_
-    $invocationLines = @(Get-Content -LiteralPath $wrapper | Where-Object { $_ -match '^& npx --yes --package ' })
+    $invocationLines = @(Get-Content -LiteralPath $wrapper | Where-Object { $_ -match '^\s*& npx --yes --package ' } | ForEach-Object Trim)
     $invocationLines.Count | Should -Be 1
     $expectedInvocation = "& npx --yes --package 'https://codeload.github.com/kurone-kito/idd-skill/tar.gz/$script:UpstreamCommit' $helper @args"
     $invocationLines[0] | Should -BeExactly $expectedInvocation
@@ -105,6 +106,10 @@ Describe 'user-global IDD activation helper twins' {
         'exit /b 23'
       ) -join "`r`n"
       Set-Content -LiteralPath (Join-Path $fakeDir 'npx.cmd') -Value $fakeNpx -Encoding ASCII
+      # npm installs these two next to npx.cmd, and neither must run: a shell
+      # script, and an npx.ps1 that loses the arguments of the twin.
+      Set-Content -LiteralPath (Join-Path $fakeDir 'npx') -Value "#!/bin/sh`nexit 97`n" -Encoding ASCII
+      Set-Content -LiteralPath (Join-Path $fakeDir 'npx.ps1') -Value 'exit 98' -Encoding ASCII
       Set-Content -LiteralPath (Join-Path $fakeDir 'node.cmd') -Value '@exit /b 0' -Encoding ASCII
     } else {
       $fakeNpx = @'
@@ -141,6 +146,37 @@ exit 23
     $capturedArgs | Should -Match ([regex]::Escape($script:UpstreamCommit))
   }
 
+  It '<_> gives the CLI the profile directory as HOME, and the caller keeps its own' -ForEach $script:Twins -Skip:($env:OS -ne 'Windows_NT') {
+    $wrapper = Join-Path $script:BinDir $_
+    $fakeDir = Join-Path ([IO.Path]::GetTempPath()) ('idd-home-' + [guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Path $fakeDir -Force | Out-Null
+    Set-Content -LiteralPath (Join-Path $fakeDir 'npx.cmd') -Value "@echo HOME=%HOME%`r`n@exit /b 23" -Encoding ASCII
+    Set-Content -LiteralPath (Join-Path $fakeDir 'node.cmd') -Value '@exit /b 0' -Encoding ASCII
+    # The child calls the twin in its own session, as an interactive shell does,
+    # once with no HOME and once with a HOME on another drive.
+    $probe = @(
+      '$env:USERPROFILE = $env:IDD_TEST_PROFILE'
+      'foreach ($caller in $null, "H:\") {'
+      '  $env:HOME = $caller; & $env:IDD_TEST_TWIN; "status=$LASTEXITCODE after=[$env:HOME]"'
+      '}'
+    ) -join "`n"
+    $originalPath = $env:PATH
+    try {
+      $env:PATH = "$fakeDir$([IO.Path]::PathSeparator)$originalPath"
+      $env:IDD_TEST_PROFILE = $fakeDir
+      $env:IDD_TEST_TWIN = $wrapper
+      # Encoded, because Windows PowerShell 5.1 drops quotes inside an argument.
+      $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($probe))
+      $output = @(& $script:PwshExe -NoProfile -EncodedCommand $encoded)
+    } finally {
+      $env:PATH = $originalPath
+      $env:IDD_TEST_PROFILE = $null
+      $env:IDD_TEST_TWIN = $null
+      Remove-Item -LiteralPath $fakeDir -Recurse -Force -ErrorAction SilentlyContinue
+    }
+    ($output -join '|') | Should -BeExactly "HOME=$fakeDir|status=23 after=[]|HOME=$fakeDir|status=23 after=[H:\]"
+  }
+
   It 'the Node.js floor probe accepts the accept rows and rejects the reject rows of the data file' {
     Get-Command node -ErrorAction SilentlyContinue | Should -Not -BeNullOrEmpty -Because 'node is needed to evaluate the floor probe'
     foreach ($twin in $script:Twins) {
@@ -168,7 +204,7 @@ exit 23
     (@($script:FloorRows | Where-Object Clause -eq 'none' | ForEach-Object Version) -join ',') | Should -Be '23.11.0,25.0.0,20.11.0'
   }
 
-  It 'the <_>.cmd launcher forwards the twin exit status when npx is missing' -ForEach @('idd-activation', 'idd-effective-config') -Skip:($env:OS -ne 'Windows_NT') {
+  It 'the <_>.cmd launcher forwards the twin exit status when npx is missing' -ForEach @('idd-activation', 'idd-effective-config', 'idd-onboard') -Skip:($env:OS -ne 'Windows_NT') {
     $helper = $_
     # The launcher finds its twin by the deployed name, so stage both files
     # under their deployed names (chezmoi drops the executable_ prefix).
@@ -198,7 +234,7 @@ exit 23
     ($output | Out-String) | Should -Match 'npx is required'
   }
 
-  It 'the <_>.cmd launcher dispatches arguments and the pinned release through its PowerShell twin' -ForEach @('idd-activation', 'idd-effective-config') -Skip:($env:OS -ne 'Windows_NT') {
+  It 'the <_>.cmd launcher dispatches arguments and the pinned release through its PowerShell twin' -ForEach @('idd-activation', 'idd-effective-config', 'idd-onboard') -Skip:($env:OS -ne 'Windows_NT') {
     $helper = $_
     $stageDir = Join-Path ([IO.Path]::GetTempPath()) ('idd-cmd-args-' + [guid]::NewGuid().ToString('N'))
     $fakeDir = Join-Path $stageDir 'bin'
@@ -212,6 +248,8 @@ exit 23
       'exit /b 23'
     ) -join "`r`n"
     Set-Content -LiteralPath (Join-Path $fakeDir 'npx.cmd') -Value $fakeNpx -Encoding ASCII
+    # The npx.ps1 that npm installs next to it loses the arguments, so it must not run.
+    Set-Content -LiteralPath (Join-Path $fakeDir 'npx.ps1') -Value 'exit 98' -Encoding ASCII
     # The PowerShell twin probes Node before invoking npx; keep that probe passing.
     Set-Content -LiteralPath (Join-Path $fakeDir 'node.cmd') -Value '@exit /b 0' -Encoding ASCII
     $systemDir = Join-Path $env:SystemRoot 'System32'

@@ -145,6 +145,19 @@ Platform-specific runtime for profile generation scripts:
 - **Windows**: [PowerShell 7+ (`pwsh`)](https://learn.microsoft.com/powershell/)
 - **Linux/macOS/WSL**: `bash`
 
+Optional: Node.js 22.23.5+, 24.2.0+, or 26+, on `PATH` or through
+[mise](https://mise.jdx.dev/), installs the user-global IDD payload. With neither
+Node.js nor mise, `chezmoi apply` skips it. With Node.js, the last script of the
+apply fails in these cases, which the payload does not support:
+
+- The home directory itself is a symbolic link.
+- `XDG_DATA_HOME` is set to anything but `~/.local/share`.
+- Windows denies directory symbolic links. Turn on Developer Mode or use an
+  elevated shell.
+
+On Windows, the first install and each version change can take more than ten
+minutes.
+
 ## Quick start
 
 Initialize from this repository and apply once:

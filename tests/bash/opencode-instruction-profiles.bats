@@ -234,6 +234,20 @@ REIMPORT_LINK='docs/idd-user-global-reimport.md'
   assert_output 1
 }
 
+# The native spelling inside the block needs a Windows host (joinPath uses the
+# separator of the platform chezmoi runs on), so this checks the second import.
+@test "the Claude render for Windows repeats the import with slashes below the block" {
+  _write_config '{"data":{}}'
+  chezmoi execute-template --file "$REPO_ROOT/home/dot_claude/CLAUDE.md.tmpl" \
+    --config "$TMP_CONFIG" --config-format json \
+    --override-data '{"chezmoi": {"os": "windows", "homeDir": "C:\\Users\\me"}}' \
+    --source "$REPO_ROOT/home" --destination "$BATS_TEST_TMPDIR/home" > "$BATS_TEST_TMPDIR/claude.md"
+  run sed -n '3,5p' "$BATS_TEST_TMPDIR/claude.md"
+  assert_output '<!-- idd-skill:user-global:end -->
+
+@C:/Users/me/.local/share/idd-skill/current/user-global/entry.md'
+}
+
 @test "the compact OpenCode render routes IDD work and carries neither the commit rules nor the entry heading" {
   _write_config '{"data":{"opencode":{"extendedInstructions":false}}}'
   _render_opencode > "$BATS_TEST_TMPDIR/compact.md"
