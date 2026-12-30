@@ -29,19 +29,26 @@ Describe '70-deploy-env-files template' {
       $global:DotfilesTestGhqRoot = Join-Path $TestDrive 'ghq'
       function global:mise { 'dotfiles-test-ghq' }
       function global:dotfiles-test-ghq { $global:DotfilesTestGhqRoot }
-      # Records what each file holds when its permissions are restricted.
-      $global:DotfilesTestSeen = @{}
+      # Records each call on a file, with what the file holds at that moment.
+      $global:DotfilesTestCalls = @()
       $global:DotfilesTestAclStatus = 0
+      $global:DotfilesTestAclFailOn = ''
       function global:icacls {
         if (Test-Path -LiteralPath $args[0] -PathType Leaf) {
-          $global:DotfilesTestSeen[$args[0]] = [IO.File]::ReadAllText($args[0])
+          $global:DotfilesTestCalls += [pscustomobject]@{
+            Path    = $args[0]
+            Switch  = "$($args[1])"
+            Content = [IO.File]::ReadAllText($args[0])
+          }
         }
-        $global:LASTEXITCODE = $global:DotfilesTestAclStatus
+        $global:LASTEXITCODE = if ($global:DotfilesTestAclFailOn -in '', "$($args[1])") {
+          $global:DotfilesTestAclStatus
+        } else { 0 }
       }
     }
 
     AfterEach {
-      Remove-Variable -Name DotfilesTestSeen, DotfilesTestAclStatus -Scope Global `
+      Remove-Variable -Name DotfilesTestCalls, DotfilesTestAclStatus, DotfilesTestAclFailOn -Scope Global `
         -ErrorAction SilentlyContinue
       Set-Variable -Name HOME -Value $script:OriginalHome -Scope Global -Force
       Remove-Item Function:\mise, Function:\dotfiles-test-ghq, Function:\icacls `
@@ -88,7 +95,7 @@ Describe '70-deploy-env-files template' {
       }
     }
 
-    It 'restricts the file before it writes the content, and warns when that fails' {
+    It 'resets and restricts the file before it writes the content, and warns when that fails' {
       $global:DotfilesTestAclStatus = 5
       $secrets = Join-Path $TestDrive 'secrets-order'
       $itemDir = Join-Path $secrets 'order'
@@ -112,8 +119,9 @@ Describe '70-deploy-env-files template' {
       $output = & $rendered 3>&1 6>&1 | Out-String -Width 4096
 
       $output | Should -Match 'Failed to restrict permissions on'
-      @($global:DotfilesTestSeen.Values).Count | Should -Be 1
-      @($global:DotfilesTestSeen.Values)[0] | Should -BeExactly ''
+      $global:DotfilesTestCalls.Switch | Should -Be '/reset', '/inheritance:r'
+      $global:DotfilesTestCalls[0].Content | Should -BeExactly ''
+      $global:DotfilesTestCalls[1].Content | Should -BeExactly ''
       [IO.File]::ReadAllText((Join-Path $project '.env')) | Should -BeExactly 'NEW=1'
     }
   }

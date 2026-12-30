@@ -44,14 +44,21 @@ if (-not (Test-Path $targetDir)) {
   }
 }
 
-# Create the file and restrict it to the current user (no admin elevation
-# required) before the content goes in.
-if (-not (Test-Path -LiteralPath $targetPath)) {
+# Leave the file with only the current user's (R,W) entry, without admin
+# elevation, before the content goes in. /grant:r keeps the explicit entries
+# of other accounts, so /reset removes them first. The file is emptied before
+# that, because it has the directory's permissions until the last command.
+if (Test-Path -LiteralPath $targetPath) {
+  Clear-Content -LiteralPath $targetPath -ErrorAction SilentlyContinue
+} else {
   New-Item -ItemType File -Path $targetPath | Out-Null
 }
+& icacls $targetPath /reset 2>&1 | Out-Null
+$resetStatus = $LASTEXITCODE
 & icacls $targetPath /inheritance:r /grant:r "${env:USERNAME}:(R,W)" 2>&1 | Out-Null
-if ($LASTEXITCODE -ne 0) {
-  Write-Warning "Failed to restrict permissions on ${targetPath} (icacls exit code: $LASTEXITCODE)"
+$grantStatus = $LASTEXITCODE
+if ($resetStatus -ne 0 -or $grantStatus -ne 0) {
+  Write-Warning "Failed to restrict permissions on ${targetPath} (icacls exit codes: $resetStatus, $grantStatus)"
 }
 
 @'
@@ -76,14 +83,21 @@ if (-not (Test-Path $targetDir)) {
   }
 }
 
-# Create the file and restrict it to the current user (no admin elevation
-# required) before the content goes in.
-if (-not (Test-Path -LiteralPath $targetPath)) {
+# Leave the file with only the current user's (R,W) entry, without admin
+# elevation, before the content goes in. /grant:r keeps the explicit entries
+# of other accounts, so /reset removes them first. The file is emptied before
+# that, because it has the directory's permissions until the last command.
+if (Test-Path -LiteralPath $targetPath) {
+  Clear-Content -LiteralPath $targetPath -ErrorAction SilentlyContinue
+} else {
   New-Item -ItemType File -Path $targetPath | Out-Null
 }
+& icacls $targetPath /reset 2>&1 | Out-Null
+$resetStatus = $LASTEXITCODE
 & icacls $targetPath /inheritance:r /grant:r "${env:USERNAME}:(R,W)" 2>&1 | Out-Null
-if ($LASTEXITCODE -ne 0) {
-  Write-Warning "Failed to restrict permissions on ${targetPath} (icacls exit code: $LASTEXITCODE)"
+$grantStatus = $LASTEXITCODE
+if ($resetStatus -ne 0 -or $grantStatus -ne 0) {
+  Write-Warning "Failed to restrict permissions on ${targetPath} (icacls exit codes: $resetStatus, $grantStatus)"
 }
 
 @'

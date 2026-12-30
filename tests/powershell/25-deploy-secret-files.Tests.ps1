@@ -95,19 +95,26 @@ Describe '25-deploy-secret-files template' {
       $script:TestHome = Join-Path $TestDrive 'rendered-home'
       New-Item -ItemType Directory -Path $script:TestHome -Force | Out-Null
       Set-Variable -Name HOME -Value $script:TestHome -Scope Global -Force
-      # Records what each file holds when its permissions are restricted.
-      $global:DotfilesTestSeen = @{}
+      # Records each call on a file, with what the file holds at that moment.
+      $global:DotfilesTestCalls = @()
       $global:DotfilesTestAclStatus = 0
+      $global:DotfilesTestAclFailOn = ''
       function global:icacls {
         if (Test-Path -LiteralPath $args[0] -PathType Leaf) {
-          $global:DotfilesTestSeen[$args[0]] = [IO.File]::ReadAllText($args[0])
+          $global:DotfilesTestCalls += [pscustomobject]@{
+            Path    = $args[0]
+            Switch  = "$($args[1])"
+            Content = [IO.File]::ReadAllText($args[0])
+          }
         }
-        $global:LASTEXITCODE = $global:DotfilesTestAclStatus
+        $global:LASTEXITCODE = if ($global:DotfilesTestAclFailOn -in '', "$($args[1])") {
+          $global:DotfilesTestAclStatus
+        } else { 0 }
       }
     }
 
     AfterEach {
-      Remove-Variable -Name DotfilesTestSeen, DotfilesTestAclStatus -Scope Global `
+      Remove-Variable -Name DotfilesTestCalls, DotfilesTestAclStatus, DotfilesTestAclFailOn -Scope Global `
         -ErrorAction SilentlyContinue
       Set-Variable -Name HOME -Value $script:OriginalHome -Scope Global -Force
       Remove-Item Function:\icacls -ErrorAction SilentlyContinue
@@ -155,7 +162,7 @@ Describe '25-deploy-secret-files template' {
       }
     }
 
-    It 'restricts a new and an existing file before it writes the content' {
+    It 'resets and restricts an emptied file before it writes the content' {
       $deployed = Join-Path $script:TestHome 'deployed'
       New-Item -ItemType Directory -Path $deployed -Force | Out-Null
       Remove-Item -LiteralPath (Join-Path $deployed 'fresh') -ErrorAction SilentlyContinue
@@ -164,17 +171,24 @@ Describe '25-deploy-secret-files template' {
 
       & $rendered 6>&1 | Out-Null
 
-      $seen = @{}
-      foreach ($path in $global:DotfilesTestSeen.Keys) {
-        $seen[(Split-Path -Leaf $path)] = $global:DotfilesTestSeen[$path]
+      foreach ($label in 'existing', 'fresh') {
+        $calls = @($global:DotfilesTestCalls |
+            Where-Object { (Split-Path -Leaf $_.Path) -eq $label })
+        $calls.Switch | Should -Be '/reset', '/inheritance:r'
+        $calls[0].Content | Should -BeExactly ''
+        $calls[1].Content | Should -BeExactly ''
       }
-      $seen['existing'] | Should -BeExactly 'OLD=1'
-      $seen.ContainsKey('fresh') | Should -BeTrue
-      $seen['fresh'] | Should -BeExactly ''
     }
 
-    It 'warns and still writes when icacls fails' {
+    It 'warns and still writes when <Name> fails' -TestCases @(
+      @{ Name = 'every icacls call'; FailOn = '' }
+      @{ Name = 'only the reset'; FailOn = '/reset' }
+      @{ Name = 'only the grant'; FailOn = '/inheritance:r' }
+    ) {
+      param($FailOn)
+
       $global:DotfilesTestAclStatus = 5
+      $global:DotfilesTestAclFailOn = $FailOn
       $rendered = New-RenderedScript ([ordered]@{ denied = 'A=1' })
 
       $output = & $rendered 3>&1 6>&1 | Out-String -Width 4096
@@ -183,5 +197,6 @@ Describe '25-deploy-secret-files template' {
       [IO.File]::ReadAllText((Join-Path (Join-Path $script:TestHome 'deployed') 'denied')) |
         Should -BeExactly 'A=1'
     }
+
   }
 }
