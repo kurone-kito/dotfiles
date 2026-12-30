@@ -95,29 +95,24 @@ Describe '25-deploy-secret-files template' {
       $script:TestHome = Join-Path $TestDrive 'rendered-home'
       New-Item -ItemType Directory -Path $script:TestHome -Force | Out-Null
       Set-Variable -Name HOME -Value $script:TestHome -Scope Global -Force
-      # Records each call on a file, with what the file holds at that moment.
-      $global:DotfilesTestCalls = @()
-      $global:DotfilesTestAclStatus = 0
-      $global:DotfilesTestAclFailOn = ''
-      function global:icacls {
-        if (Test-Path -LiteralPath $args[0] -PathType Leaf) {
-          $global:DotfilesTestCalls += [pscustomobject]@{
-            Path    = $args[0]
-            Switch  = "$($args[1])"
-            Content = [IO.File]::ReadAllText($args[0])
-          }
-        }
-        $global:LASTEXITCODE = if ($global:DotfilesTestAclFailOn -in '', "$($args[1])") {
-          $global:DotfilesTestAclStatus
-        } else { 0 }
+      # Records what each file holds when its permissions are restricted.
+      $global:DotfilesTestSeen = @{}
+      $global:DotfilesTestAclFails = $false
+      function global:Set-Acl {
+        [CmdletBinding()]
+        param([string]$LiteralPath, $AclObject)
+        $global:DotfilesTestSeen[$LiteralPath] = [IO.File]::ReadAllText($LiteralPath)
+        if ($global:DotfilesTestAclFails) { throw 'refused by the test' }
       }
+      # The script restricts a directory that it creates with icacls.
+      function global:icacls { $global:LASTEXITCODE = 0 }
     }
 
     AfterEach {
-      Remove-Variable -Name DotfilesTestCalls, DotfilesTestAclStatus, DotfilesTestAclFailOn -Scope Global `
+      Remove-Variable -Name DotfilesTestSeen, DotfilesTestAclFails -Scope Global `
         -ErrorAction SilentlyContinue
       Set-Variable -Name HOME -Value $script:OriginalHome -Scope Global -Force
-      Remove-Item Function:\icacls -ErrorAction SilentlyContinue
+      Remove-Item Function:\icacls, Function:\Set-Acl -ErrorAction SilentlyContinue
     }
 
     BeforeAll {
@@ -162,7 +157,8 @@ Describe '25-deploy-secret-files template' {
       }
     }
 
-    It 'resets and restricts an emptied file before it writes the content' {
+    # Outside Windows the descriptor cannot be built, so the script only warns.
+    It 'restricts a new and an existing file before it writes the content' -Skip:($IsWindows -eq $false) {
       $deployed = Join-Path $script:TestHome 'deployed'
       New-Item -ItemType Directory -Path $deployed -Force | Out-Null
       Remove-Item -LiteralPath (Join-Path $deployed 'fresh') -ErrorAction SilentlyContinue
@@ -171,24 +167,17 @@ Describe '25-deploy-secret-files template' {
 
       & $rendered 6>&1 | Out-Null
 
-      foreach ($label in 'existing', 'fresh') {
-        $calls = @($global:DotfilesTestCalls |
-            Where-Object { (Split-Path -Leaf $_.Path) -eq $label })
-        $calls.Switch | Should -Be '/reset', '/inheritance:r'
-        $calls[0].Content | Should -BeExactly ''
-        $calls[1].Content | Should -BeExactly ''
+      $seen = @{}
+      foreach ($path in $global:DotfilesTestSeen.Keys) {
+        $seen[(Split-Path -Leaf $path)] = $global:DotfilesTestSeen[$path]
       }
+      $seen['existing'] | Should -BeExactly 'OLD=1'
+      $seen.ContainsKey('fresh') | Should -BeTrue
+      $seen['fresh'] | Should -BeExactly ''
     }
 
-    It 'warns and still writes when <Name> fails' -TestCases @(
-      @{ Name = 'every icacls call'; FailOn = '' }
-      @{ Name = 'only the reset'; FailOn = '/reset' }
-      @{ Name = 'only the grant'; FailOn = '/inheritance:r' }
-    ) {
-      param($FailOn)
-
-      $global:DotfilesTestAclStatus = 5
-      $global:DotfilesTestAclFailOn = $FailOn
+    It 'warns and still writes when the permissions cannot be restricted' {
+      $global:DotfilesTestAclFails = $true
       $rendered = New-RenderedScript ([ordered]@{ denied = 'A=1' })
 
       $output = & $rendered 3>&1 6>&1 | Out-String -Width 4096
@@ -204,9 +193,10 @@ Describe '25-deploy-secret-files template' {
       }
 
       BeforeEach {
-        # The mock of the enclosing block goes, so the script runs icacls.exe.
-        Remove-Item Function:\icacls
+        # The mocks of the enclosing block go, so the script changes real ACLs.
+        Remove-Item Function:\icacls, Function:\Set-Acl
         (Get-Command icacls).CommandType | Should -Be 'Application'
+        (Get-Command Set-Acl).CommandType | Should -Be 'Cmdlet'
       }
 
       It 'leaves only the current user on a new file' {

@@ -45,20 +45,22 @@ if (-not (Test-Path $targetDir)) {
 }
 
 # Leave the file with only the current user's (R,W) entry, without admin
-# elevation, before the content goes in. /grant:r keeps the explicit entries
-# of other accounts, so /reset removes them first. The file is emptied before
-# that, because it has the directory's permissions until the last command.
-if (Test-Path -LiteralPath $targetPath) {
-  Clear-Content -LiteralPath $targetPath -ErrorAction SilentlyContinue
-} else {
+# elevation, before the content goes in. Set-Acl replaces the whole DACL in
+# one write. A step that gave the file the directory's permissions first, as
+# icacls /reset does, would let another account open a handle that still reads
+# the new content.
+if (-not (Test-Path -LiteralPath $targetPath)) {
   New-Item -ItemType File -Path $targetPath | Out-Null
 }
-& icacls $targetPath /reset 2>&1 | Out-Null
-$resetStatus = $LASTEXITCODE
-& icacls $targetPath /inheritance:r /grant:r "${env:USERNAME}:(R,W)" 2>&1 | Out-Null
-$grantStatus = $LASTEXITCODE
-if ($resetStatus -ne 0 -or $grantStatus -ne 0) {
-  Write-Warning "Failed to restrict permissions on ${targetPath} (icacls exit codes: $resetStatus, $grantStatus)"
+try {
+  $acl = New-Object System.Security.AccessControl.FileSecurity
+  $acl.SetAccessRuleProtection($true, $false)
+  $me = [System.Security.Principal.WindowsIdentity]::GetCurrent().User
+  $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule(
+        $me, 'Read, Write', 'Allow')))
+  Set-Acl -LiteralPath $targetPath -AclObject $acl -ErrorAction Stop
+} catch {
+  Write-Warning "Failed to restrict permissions on ${targetPath}: $($_.Exception.Message)"
 }
 
 @'
@@ -84,20 +86,22 @@ if (-not (Test-Path $targetDir)) {
 }
 
 # Leave the file with only the current user's (R,W) entry, without admin
-# elevation, before the content goes in. /grant:r keeps the explicit entries
-# of other accounts, so /reset removes them first. The file is emptied before
-# that, because it has the directory's permissions until the last command.
-if (Test-Path -LiteralPath $targetPath) {
-  Clear-Content -LiteralPath $targetPath -ErrorAction SilentlyContinue
-} else {
+# elevation, before the content goes in. Set-Acl replaces the whole DACL in
+# one write. A step that gave the file the directory's permissions first, as
+# icacls /reset does, would let another account open a handle that still reads
+# the new content.
+if (-not (Test-Path -LiteralPath $targetPath)) {
   New-Item -ItemType File -Path $targetPath | Out-Null
 }
-& icacls $targetPath /reset 2>&1 | Out-Null
-$resetStatus = $LASTEXITCODE
-& icacls $targetPath /inheritance:r /grant:r "${env:USERNAME}:(R,W)" 2>&1 | Out-Null
-$grantStatus = $LASTEXITCODE
-if ($resetStatus -ne 0 -or $grantStatus -ne 0) {
-  Write-Warning "Failed to restrict permissions on ${targetPath} (icacls exit codes: $resetStatus, $grantStatus)"
+try {
+  $acl = New-Object System.Security.AccessControl.FileSecurity
+  $acl.SetAccessRuleProtection($true, $false)
+  $me = [System.Security.Principal.WindowsIdentity]::GetCurrent().User
+  $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule(
+        $me, 'Read, Write', 'Allow')))
+  Set-Acl -LiteralPath $targetPath -AclObject $acl -ErrorAction Stop
+} catch {
+  Write-Warning "Failed to restrict permissions on ${targetPath}: $($_.Exception.Message)"
 }
 
 @'

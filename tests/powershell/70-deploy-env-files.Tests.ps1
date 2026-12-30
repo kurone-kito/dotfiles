@@ -29,29 +29,24 @@ Describe '70-deploy-env-files template' {
       $global:DotfilesTestGhqRoot = Join-Path $TestDrive 'ghq'
       function global:mise { 'dotfiles-test-ghq' }
       function global:dotfiles-test-ghq { $global:DotfilesTestGhqRoot }
-      # Records each call on a file, with what the file holds at that moment.
-      $global:DotfilesTestCalls = @()
-      $global:DotfilesTestAclStatus = 0
-      $global:DotfilesTestAclFailOn = ''
-      function global:icacls {
-        if (Test-Path -LiteralPath $args[0] -PathType Leaf) {
-          $global:DotfilesTestCalls += [pscustomobject]@{
-            Path    = $args[0]
-            Switch  = "$($args[1])"
-            Content = [IO.File]::ReadAllText($args[0])
-          }
-        }
-        $global:LASTEXITCODE = if ($global:DotfilesTestAclFailOn -in '', "$($args[1])") {
-          $global:DotfilesTestAclStatus
-        } else { 0 }
+      # Records what each file holds when its permissions are restricted.
+      $global:DotfilesTestSeen = @{}
+      $global:DotfilesTestAclFails = $false
+      function global:Set-Acl {
+        [CmdletBinding()]
+        param([string]$LiteralPath, $AclObject)
+        $global:DotfilesTestSeen[$LiteralPath] = [IO.File]::ReadAllText($LiteralPath)
+        if ($global:DotfilesTestAclFails) { throw 'refused by the test' }
       }
+      # The script restricts a directory that it creates with icacls.
+      function global:icacls { $global:LASTEXITCODE = 0 }
     }
 
     AfterEach {
-      Remove-Variable -Name DotfilesTestCalls, DotfilesTestAclStatus, DotfilesTestAclFailOn -Scope Global `
+      Remove-Variable -Name DotfilesTestSeen, DotfilesTestAclFails -Scope Global `
         -ErrorAction SilentlyContinue
       Set-Variable -Name HOME -Value $script:OriginalHome -Scope Global -Force
-      Remove-Item Function:\mise, Function:\dotfiles-test-ghq, Function:\icacls `
+      Remove-Item Function:\mise, Function:\dotfiles-test-ghq, Function:\icacls, Function:\Set-Acl `
         -ErrorAction SilentlyContinue
       Remove-Variable -Name DotfilesTestGhqRoot -Scope Global -ErrorAction SilentlyContinue
     }
@@ -95,8 +90,8 @@ Describe '70-deploy-env-files template' {
       }
     }
 
-    It 'resets and restricts the file before it writes the content, and warns when that fails' {
-      $global:DotfilesTestAclStatus = 5
+    It 'restricts the file before it writes the content, and warns when that fails' -Skip:($IsWindows -eq $false) {
+      $global:DotfilesTestAclFails = $true
       $secrets = Join-Path $TestDrive 'secrets-order'
       $itemDir = Join-Path $secrets 'order'
       New-Item -ItemType Directory -Path $itemDir -Force | Out-Null
@@ -119,9 +114,8 @@ Describe '70-deploy-env-files template' {
       $output = & $rendered 3>&1 6>&1 | Out-String -Width 4096
 
       $output | Should -Match 'Failed to restrict permissions on'
-      $global:DotfilesTestCalls.Switch | Should -Be '/reset', '/inheritance:r'
-      $global:DotfilesTestCalls[0].Content | Should -BeExactly ''
-      $global:DotfilesTestCalls[1].Content | Should -BeExactly ''
+      @($global:DotfilesTestSeen.Values).Count | Should -Be 1
+      @($global:DotfilesTestSeen.Values)[0] | Should -BeExactly ''
       [IO.File]::ReadAllText((Join-Path $project '.env')) | Should -BeExactly 'NEW=1'
     }
 
@@ -156,9 +150,10 @@ Describe '70-deploy-env-files template' {
       }
 
       BeforeEach {
-        # The mock of the enclosing block goes, so the script runs icacls.exe.
-        Remove-Item Function:\icacls
+        # The mocks of the enclosing block go, so the script changes real ACLs.
+        Remove-Item Function:\icacls, Function:\Set-Acl
         (Get-Command icacls).CommandType | Should -Be 'Application'
+        (Get-Command Set-Acl).CommandType | Should -Be 'Cmdlet'
       }
 
       It 'leaves only the current user on a new file' {
