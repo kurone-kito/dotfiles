@@ -119,3 +119,47 @@ MOCK
   assert_output --partial "done: deployed (mode 600)"
   assert_file_exists "$PROJECT_DIR/.env"
 }
+
+# ---------------------------------------------------------------------------
+# Rendered template — attachment bytes, several entries, file mode
+# ---------------------------------------------------------------------------
+
+@test "rendered script keeps several .env files apart, with and without a final newline" {
+  write_working_mise_and_ghq
+  local repo_home="$BATS_TEST_DIRNAME/../../home"
+  local secrets="$BATS_TEST_TMPDIR/secrets"
+  local config="$BATS_TEST_TMPDIR/config.json"
+  local rendered="$BATS_TEST_TMPDIR/rendered.sh"
+  local other_dir="$GHQ_ROOT_DIR/github.com/user/other-project/app"
+  mkdir -p "$secrets/a" "$secrets/b" "$secrets/c" "$other_dir"
+  printf 'A=1\nB=2' > "$secrets/a/.env"
+  printf 'C=3\n' > "$secrets/b/.env"
+  printf 'D=4' > "$secrets/c/.env.local"
+  cat > "$config" <<JSON
+{ "data": {
+  "secret": { "manager": "local", "local_dir": "$secrets" },
+  "env": { "deploy": {
+    "a": { "repo": "github.com/user/sample-project", "item": "a" },
+    "b": { "repo": "github.com/user/other-project", "item": "b", "subpath": "app" },
+    "c": { "repo": "github.com/user/sample-project", "item": "c", "filename": ".env.local" }
+  } }
+} }
+JSON
+  chezmoi execute-template \
+    --file "$repo_home/run_onchange_after_70-deploy-env-files.sh.tmpl" \
+    --config "$config" --config-format json \
+    --source "$repo_home" --destination "$HOME" > "$rendered"
+  printf 'OLD=1\n' > "$PROJECT_DIR/.env"
+  chmod 644 "$PROJECT_DIR/.env"
+
+  run --separate-stderr bash "$rendered"
+  assert_success
+  assert_output --partial "env deploy complete."
+  assert_equal "$stderr" ""
+
+  cmp "$secrets/a/.env" "$PROJECT_DIR/.env"
+  cmp "$secrets/b/.env" "$other_dir/.env"
+  cmp "$secrets/c/.env.local" "$PROJECT_DIR/.env.local"
+  run stat -c '%a' "$PROJECT_DIR/.env" "$other_dir/.env" "$PROJECT_DIR/.env.local"
+  assert_output "$(printf '600\n600\n600')"
+}

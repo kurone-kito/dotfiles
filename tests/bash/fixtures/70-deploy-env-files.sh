@@ -26,6 +26,21 @@ record_state() {
   "${deploy_state}" record "$1" "$2" "$3" </dev/null || true
 }
 
+# write_secret_file <path>: writes stdin, minus the end mark, to <path>.
+# The template call below is followed by a "." so that the here-document
+# delimiter always gets a line of its own. Without the mark, an attachment
+# that does not end in a newline joins its last line to the delimiter, and
+# bash then writes the rest of this script into the secret file. Removing
+# the mark leaves the attachment's bytes as they are, final newline or not.
+# The file is private before the content goes in.
+write_secret_file() {
+  local content end_mark=$'.\n'
+  IFS= read -r -d '' content || true
+  (umask 077 && touch "$1")
+  chmod 600 "$1"
+  printf '%s' "${content%"${end_mark}"}" > "$1"
+}
+
 echo "==> sample-project: github.com/user/sample-project/.env"
 
 target_dir="${GHQ_ROOT}/github.com/user/sample-project"
@@ -44,11 +59,11 @@ else
     echo "  warn: .gitignore not found in github.com/user/sample-project"
   fi
 
-  cat > "${target_path}" << 'CHEZMOI_ENV_EOF'
+  write_secret_file "${target_path}" << 'CHEZMOI_ENV_EOF'
 FAKE_SECRET=1
+.
 CHEZMOI_ENV_EOF
 
-  chmod 600 "${target_path}"
   echo "  done: deployed (mode 600)"
   record_state envFile "sample-project" "${target_path}"
 fi

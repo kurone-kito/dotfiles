@@ -25,6 +25,21 @@ record_state() {
   "${deploy_state}" record "$1" "$2" "$3" </dev/null || true
 }
 
+# write_secret_file <path>: writes stdin, minus the end mark, to <path>.
+# The template call below is followed by a "." so that the here-document
+# delimiter always gets a line of its own. Without the mark, an attachment
+# that does not end in a newline joins its last line to the delimiter, and
+# bash then writes the rest of this script into the secret file. Removing
+# the mark leaves the attachment's bytes as they are, final newline or not.
+# The file is private before the content goes in.
+write_secret_file() {
+  local content end_mark=$'.\n'
+  IFS= read -r -d '' content || true
+  (umask 077 && touch "$1")
+  chmod 600 "$1"
+  printf '%s' "${content%"${end_mark}"}" > "$1"
+}
+
 {{ range $key, $entry := $deploys -}}
 {{ $filename := dig "filename" ".env" $entry -}}
 {{ $subpath := dig "subpath" "" $entry -}}
@@ -47,11 +62,10 @@ else
     echo "  warn: .gitignore not found in {{ $entry.repo }}"
   fi
 
-  cat > "${target_path}" << 'CHEZMOI_ENV_EOF'
-{{ template "get-secret-attachment" dict "item" $entry.item "filename" $attachment "ctx" $ -}}
+  write_secret_file "${target_path}" << 'CHEZMOI_ENV_EOF'
+{{ template "get-secret-attachment" dict "item" $entry.item "filename" $attachment "ctx" $ }}.
 CHEZMOI_ENV_EOF
 
-  chmod 600 "${target_path}"
   echo "  done: deployed (mode 600)"
   record_state envFile "{{ $key }}" "${target_path}"
 fi
