@@ -21,6 +21,12 @@ Describe '70-deploy-env-files template' {
   # there, which adds a newline of its own.
   Context 'rendered template' -Skip:(-not $script:HasChezmoi -or $IsWindows -ne $false) {
     BeforeEach {
+      # The script records each deployed file through a helper under $HOME, so
+      # a real $HOME would get these test paths in its deploy state.
+      $script:OriginalHome = $HOME
+      $script:TestHome = Join-Path $TestDrive 'home'
+      New-Item -ItemType Directory -Path $script:TestHome -Force | Out-Null
+      Set-Variable -Name HOME -Value $script:TestHome -Scope Global -Force
       $global:DotfilesTestGhqRoot = Join-Path $TestDrive 'ghq'
       function global:mise { 'dotfiles-test-ghq' }
       function global:dotfiles-test-ghq { $global:DotfilesTestGhqRoot }
@@ -28,6 +34,7 @@ Describe '70-deploy-env-files template' {
     }
 
     AfterEach {
+      Set-Variable -Name HOME -Value $script:OriginalHome -Scope Global -Force
       Remove-Item Function:\mise, Function:\dotfiles-test-ghq, Function:\icacls `
         -ErrorAction SilentlyContinue
       Remove-Variable -Name DotfilesTestGhqRoot -Scope Global -ErrorAction SilentlyContinue
@@ -58,7 +65,7 @@ Describe '70-deploy-env-files template' {
 
       $lines = & chezmoi execute-template --file $script:Template `
         --config $config --config-format json `
-        --source $script:RepoHome --destination $TestDrive
+        --source $script:RepoHome --destination $script:TestHome
       $LASTEXITCODE | Should -Be 0
       $rendered = Join-Path $TestDrive 'rendered.ps1'
       [IO.File]::WriteAllText($rendered, ($lines -join "`n"))
