@@ -24,6 +24,19 @@
 
 $deployHome = if ($env:DOTFILES_TEST_HOME) { $env:DOTFILES_TEST_HOME } else { $HOME }
 
+# The .NET call writes the DACL alone, in one step. Set-Acl is not used: without
+# elevation it fails with a SeSecurityPrivilege error on a file whose ACL is
+# already protected.
+function Set-FileDacl {
+  param([string]$Path, [System.Security.AccessControl.FileSecurity]$Acl)
+  $file = New-Object System.IO.FileInfo $Path
+  if ($PSVersionTable.PSEdition -eq 'Core') {
+    [System.IO.FileSystemAclExtensions]::SetAccessControl($file, $Acl)
+  } else {
+    $file.SetAccessControl($Acl)
+  }
+}
+
 $deployState = Join-Path $deployHome '.local/bin/secret-deploy-state.ps1'
 function Record-State {
   param([string]$Category, [string]$Name, [string]$Path)
@@ -45,7 +58,7 @@ if (-not (Test-Path $targetDir)) {
 }
 
 # Leave the file with only the current user's (R,W) entry, without admin
-# elevation, before the content goes in. Set-Acl replaces the whole DACL in
+# elevation, before the content goes in. The whole DACL is replaced in
 # one write. A step that gave the file the directory's permissions first, as
 # icacls /reset does, would let another account open a handle that still reads
 # the new content.
@@ -58,7 +71,7 @@ try {
   $me = [System.Security.Principal.WindowsIdentity]::GetCurrent().User
   $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule(
         $me, 'Read, Write', 'Allow')))
-  Set-Acl -LiteralPath $targetPath -AclObject $acl -ErrorAction Stop
+  Set-FileDacl -Path $targetPath -Acl $acl
 } catch {
   Write-Warning "Failed to restrict permissions on ${targetPath}: $($_.Exception.Message)"
 }
@@ -86,7 +99,7 @@ if (-not (Test-Path $targetDir)) {
 }
 
 # Leave the file with only the current user's (R,W) entry, without admin
-# elevation, before the content goes in. Set-Acl replaces the whole DACL in
+# elevation, before the content goes in. The whole DACL is replaced in
 # one write. A step that gave the file the directory's permissions first, as
 # icacls /reset does, would let another account open a handle that still reads
 # the new content.
@@ -99,7 +112,7 @@ try {
   $me = [System.Security.Principal.WindowsIdentity]::GetCurrent().User
   $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule(
         $me, 'Read, Write', 'Allow')))
-  Set-Acl -LiteralPath $targetPath -AclObject $acl -ErrorAction Stop
+  Set-FileDacl -Path $targetPath -Acl $acl
 } catch {
   Write-Warning "Failed to restrict permissions on ${targetPath}: $($_.Exception.Message)"
 }
