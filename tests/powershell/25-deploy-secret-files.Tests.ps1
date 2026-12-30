@@ -198,5 +198,61 @@ Describe '25-deploy-secret-files template' {
         Should -BeExactly 'A=1'
     }
 
+    Context 'with the real icacls' -Skip:($IsWindows -eq $false) {
+      BeforeAll {
+        . (Join-Path (Join-Path $PSScriptRoot 'fixtures') 'Get-FileAcl.ps1')
+      }
+
+      BeforeEach {
+        # The mock of the enclosing block goes, so the script runs icacls.exe.
+        Remove-Item Function:\icacls
+        (Get-Command icacls).CommandType | Should -Be 'Application'
+      }
+
+      It 'leaves only the current user on a new file' {
+        $path = Join-Path (Join-Path $script:TestHome 'deployed') 'acl-new'
+        Remove-Item -LiteralPath $path -ErrorAction SilentlyContinue
+
+        $rendered = New-RenderedScript @{ 'acl-new' = 'NEW=1' }
+        & $rendered 6>&1 | Out-Null
+
+        [IO.File]::ReadAllText($path) | Should -BeExactly 'NEW=1'
+        Test-UserOnlyAcl -Path $path
+      }
+
+      It 'removes an explicit entry of another group from an existing file' {
+        $path = Join-Path (Join-Path $script:TestHome 'deployed') 'acl-grant'
+        New-Item -ItemType Directory -Path (Split-Path -Parent $path) -Force | Out-Null
+        [IO.File]::WriteAllText($path, 'OLD=1')
+        # S-1-5-32-545 is the Users group.
+        & icacls $path /grant '*S-1-5-32-545:(R)' | Out-Null
+        @((Get-FileAcl -Path $path).Entries |
+            Where-Object { $_.Sid -eq 'S-1-5-32-545' -and -not $_.Inherited }).Count |
+          Should -Be 1
+
+        $rendered = New-RenderedScript @{ 'acl-grant' = 'NEW=1' }
+        & $rendered 6>&1 | Out-Null
+
+        [IO.File]::ReadAllText($path) | Should -BeExactly 'NEW=1'
+        Test-UserOnlyAcl -Path $path
+      }
+
+      It 'removes inherited entries from an existing file' {
+        $path = Join-Path (Join-Path $script:TestHome 'deployed') 'acl-inherited'
+        $dir = Split-Path -Parent $path
+        New-Item -ItemType Directory -Path $dir -Force | Out-Null
+        & icacls $dir /grant '*S-1-5-32-545:(OI)(CI)(R)' | Out-Null
+        [IO.File]::WriteAllText($path, 'OLD=1')
+        @((Get-FileAcl -Path $path).Entries |
+            Where-Object { $_.Sid -eq 'S-1-5-32-545' -and $_.Inherited }).Count |
+          Should -BeGreaterThan 0
+
+        $rendered = New-RenderedScript @{ 'acl-inherited' = 'NEW=1' }
+        & $rendered 6>&1 | Out-Null
+
+        [IO.File]::ReadAllText($path) | Should -BeExactly 'NEW=1'
+        Test-UserOnlyAcl -Path $path
+      }
+    }
   }
 }

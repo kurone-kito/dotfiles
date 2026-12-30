@@ -124,5 +124,84 @@ Describe '70-deploy-env-files template' {
       $global:DotfilesTestCalls[1].Content | Should -BeExactly ''
       [IO.File]::ReadAllText((Join-Path $project '.env')) | Should -BeExactly 'NEW=1'
     }
+
+    BeforeAll {
+      # Renders one "local" entry and runs the script for it.
+      function script:Invoke-EnvDeploy([string] $Label) {
+        $secrets = Join-Path $TestDrive 'secrets-acl'
+        $itemDir = Join-Path $secrets $Label
+        New-Item -ItemType Directory -Path $itemDir -Force | Out-Null
+        [IO.File]::WriteAllText((Join-Path $itemDir '.env'), 'NEW=1')
+        New-Item -ItemType Directory -Force `
+          -Path (Join-Path $global:DotfilesTestGhqRoot "example.com/user/$Label") | Out-Null
+        $config = Join-Path $TestDrive 'config-acl.json'
+        $data = @{ data = @{
+            secret = @{ manager = 'local'; local_dir = $secrets }
+            env    = @{ deploy = @{ $Label = @{ repo = "example.com/user/$Label"; item = $Label } } }
+          } }
+        [IO.File]::WriteAllText($config, ($data | ConvertTo-Json -Depth 8))
+        $lines = & chezmoi execute-template --file $script:Template `
+          --config $config --config-format json `
+          --source $script:RepoHome --destination $script:TestHome
+        $LASTEXITCODE | Should -Be 0
+        $rendered = Join-Path $TestDrive 'rendered-acl.ps1'
+        [IO.File]::WriteAllText($rendered, ($lines -join "`n"))
+        & $rendered 6>&1 | Out-Null
+      }
+    }
+
+    Context 'with the real icacls' -Skip:($IsWindows -eq $false) {
+      BeforeAll {
+        . (Join-Path (Join-Path $PSScriptRoot 'fixtures') 'Get-FileAcl.ps1')
+      }
+
+      BeforeEach {
+        # The mock of the enclosing block goes, so the script runs icacls.exe.
+        Remove-Item Function:\icacls
+        (Get-Command icacls).CommandType | Should -Be 'Application'
+      }
+
+      It 'leaves only the current user on a new file' {
+        $path = Join-Path $global:DotfilesTestGhqRoot 'example.com/user/acl-new/.env'
+        Remove-Item -LiteralPath $path -ErrorAction SilentlyContinue
+
+        Invoke-EnvDeploy 'acl-new'
+
+        [IO.File]::ReadAllText($path) | Should -BeExactly 'NEW=1'
+        Test-UserOnlyAcl -Path $path
+      }
+
+      It 'removes an explicit entry of another group from an existing file' {
+        $path = Join-Path $global:DotfilesTestGhqRoot 'example.com/user/acl-grant/.env'
+        New-Item -ItemType Directory -Path (Split-Path -Parent $path) -Force | Out-Null
+        [IO.File]::WriteAllText($path, 'OLD=1')
+        # S-1-5-32-545 is the Users group.
+        & icacls $path /grant '*S-1-5-32-545:(R)' | Out-Null
+        @((Get-FileAcl -Path $path).Entries |
+            Where-Object { $_.Sid -eq 'S-1-5-32-545' -and -not $_.Inherited }).Count |
+          Should -Be 1
+
+        Invoke-EnvDeploy 'acl-grant'
+
+        [IO.File]::ReadAllText($path) | Should -BeExactly 'NEW=1'
+        Test-UserOnlyAcl -Path $path
+      }
+
+      It 'removes inherited entries from an existing file' {
+        $path = Join-Path $global:DotfilesTestGhqRoot 'example.com/user/acl-inherited/.env'
+        $dir = Split-Path -Parent $path
+        New-Item -ItemType Directory -Path $dir -Force | Out-Null
+        & icacls $dir /grant '*S-1-5-32-545:(OI)(CI)(R)' | Out-Null
+        [IO.File]::WriteAllText($path, 'OLD=1')
+        @((Get-FileAcl -Path $path).Entries |
+            Where-Object { $_.Sid -eq 'S-1-5-32-545' -and $_.Inherited }).Count |
+          Should -BeGreaterThan 0
+
+        Invoke-EnvDeploy 'acl-inherited'
+
+        [IO.File]::ReadAllText($path) | Should -BeExactly 'NEW=1'
+        Test-UserOnlyAcl -Path $path
+      }
+    }
   }
 }
