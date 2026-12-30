@@ -5,6 +5,19 @@
 #   secondary.pub - included when present
 $ErrorActionPreference = 'Stop'
 
+# The .NET call writes the DACL alone, in one step. Set-Acl is not used: without
+# elevation it fails with a SeSecurityPrivilege error on a file whose ACL is
+# already protected.
+function Set-FileDacl {
+  param([string]$Path, [System.Security.AccessControl.FileSecurity]$Acl)
+  $file = New-Object System.IO.FileInfo $Path
+  if ($PSVersionTable.PSEdition -eq 'Core') {
+    [System.IO.FileSystemAclExtensions]::SetAccessControl($file, $Acl)
+  } else {
+    $file.SetAccessControl($Acl)
+  }
+}
+
 $homeDir = if ($env:AUTHORIZED_KEYS_HOME) {
   $env:AUTHORIZED_KEYS_HOME
 } else {
@@ -76,11 +89,26 @@ if ($hasValidBlock) {
 }
 
 $authorizedContent = ($outLines -join "`n") + "`n"
-[System.IO.File]::WriteAllText($authorized, $authorizedContent, [System.Text.UTF8Encoding]::new($false))
+if ($IsWindows -ne $false) {
+  if (-not (Test-Path -LiteralPath $authorized)) {
+    New-Item -ItemType File -Path $authorized | Out-Null
+  }
+  try {
+    $acl = New-Object System.Security.AccessControl.FileSecurity
+    $acl.SetAccessRuleProtection($true, $false)
+    $me = [System.Security.Principal.WindowsIdentity]::GetCurrent().User
+    $system = New-Object System.Security.Principal.SecurityIdentifier 'S-1-5-18'
+    foreach ($rule in @(@($me, 'FullControl'), @($system, 'Read'))) {
+      $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule(
+            $rule[0], $rule[1], 'Allow')))
+    }
+    Set-FileDacl -Path $authorized -Acl $acl
+  } catch {
+    Write-Warning "Failed to set permissions on ${authorized}: $($_.Exception.Message)"
+  }
+}
 
-icacls $authorized /inheritance:r `
-  /grant:r "${env:USERNAME}:(F)" `
-  /grant "*S-1-5-18:(R)" 2>&1 | Out-Null
+[System.IO.File]::WriteAllText($authorized, $authorizedContent, [System.Text.UTF8Encoding]::new($false))
 
 Write-Host 'authorized_keys generated.'
 
