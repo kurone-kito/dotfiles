@@ -97,20 +97,22 @@ Describe '25-deploy-secret-files template' {
       Set-Variable -Name HOME -Value $script:TestHome -Scope Global -Force
       # Records what each file holds when its permissions are restricted.
       $global:DotfilesTestSeen = @{}
-      $global:DotfilesTestAclStatus = 0
-      function global:icacls {
-        if (Test-Path -LiteralPath $args[0] -PathType Leaf) {
-          $global:DotfilesTestSeen[$args[0]] = [IO.File]::ReadAllText($args[0])
-        }
-        $global:LASTEXITCODE = $global:DotfilesTestAclStatus
+      $global:DotfilesTestAclFails = $false
+      function global:Set-Acl {
+        [CmdletBinding()]
+        param([string]$LiteralPath, $AclObject)
+        $global:DotfilesTestSeen[$LiteralPath] = [IO.File]::ReadAllText($LiteralPath)
+        if ($global:DotfilesTestAclFails) { throw 'refused by the test' }
       }
+      # The script restricts a directory that it creates with icacls.
+      function global:icacls { $global:LASTEXITCODE = 0 }
     }
 
     AfterEach {
-      Remove-Variable -Name DotfilesTestSeen, DotfilesTestAclStatus -Scope Global `
+      Remove-Variable -Name DotfilesTestSeen, DotfilesTestAclFails -Scope Global `
         -ErrorAction SilentlyContinue
       Set-Variable -Name HOME -Value $script:OriginalHome -Scope Global -Force
-      Remove-Item Function:\icacls -ErrorAction SilentlyContinue
+      Remove-Item Function:\icacls, Function:\Set-Acl -ErrorAction SilentlyContinue
     }
 
     BeforeAll {
@@ -155,7 +157,8 @@ Describe '25-deploy-secret-files template' {
       }
     }
 
-    It 'restricts a new and an existing file before it writes the content' {
+    # Outside Windows the descriptor cannot be built, so the script only warns.
+    It 'restricts a new and an existing file before it writes the content' -Skip:($IsWindows -eq $false) {
       $deployed = Join-Path $script:TestHome 'deployed'
       New-Item -ItemType Directory -Path $deployed -Force | Out-Null
       Remove-Item -LiteralPath (Join-Path $deployed 'fresh') -ErrorAction SilentlyContinue
@@ -173,8 +176,8 @@ Describe '25-deploy-secret-files template' {
       $seen['fresh'] | Should -BeExactly ''
     }
 
-    It 'warns and still writes when icacls fails' {
-      $global:DotfilesTestAclStatus = 5
+    It 'warns and still writes when the permissions cannot be restricted' {
+      $global:DotfilesTestAclFails = $true
       $rendered = New-RenderedScript ([ordered]@{ denied = 'A=1' })
 
       $output = & $rendered 3>&1 6>&1 | Out-String -Width 4096
@@ -182,6 +185,64 @@ Describe '25-deploy-secret-files template' {
       $output | Should -Match 'Failed to restrict permissions on .*denied'
       [IO.File]::ReadAllText((Join-Path (Join-Path $script:TestHome 'deployed') 'denied')) |
         Should -BeExactly 'A=1'
+    }
+
+    Context 'with the real icacls' -Skip:($IsWindows -eq $false) {
+      BeforeAll {
+        . (Join-Path (Join-Path $PSScriptRoot 'fixtures') 'get-file-acl.ps1')
+      }
+
+      BeforeEach {
+        # The mocks of the enclosing block go, so the script changes real ACLs.
+        Remove-Item Function:\icacls, Function:\Set-Acl
+        (Get-Command icacls).CommandType | Should -Be 'Application'
+        (Get-Command Set-Acl).CommandType | Should -Be 'Cmdlet'
+      }
+
+      It 'leaves only the current user on a new file' {
+        $path = Join-Path (Join-Path $script:TestHome 'deployed') 'acl-new'
+        Remove-Item -LiteralPath $path -ErrorAction SilentlyContinue
+
+        $rendered = New-RenderedScript @{ 'acl-new' = 'NEW=1' }
+        & $rendered 6>&1 | Out-Null
+
+        [IO.File]::ReadAllText($path) | Should -BeExactly 'NEW=1'
+        Test-UserOnlyAcl -Path $path
+      }
+
+      It 'removes an explicit entry of another group from an existing file' {
+        $path = Join-Path (Join-Path $script:TestHome 'deployed') 'acl-grant'
+        New-Item -ItemType Directory -Path (Split-Path -Parent $path) -Force | Out-Null
+        [IO.File]::WriteAllText($path, 'OLD=1')
+        # S-1-5-32-545 is the Users group.
+        & icacls $path /grant '*S-1-5-32-545:(R)' | Out-Null
+        @((Get-FileAcl -Path $path).Entries |
+            Where-Object { $_.Sid -eq 'S-1-5-32-545' -and -not $_.Inherited }).Count |
+          Should -Be 1
+
+        $rendered = New-RenderedScript @{ 'acl-grant' = 'NEW=1' }
+        & $rendered 6>&1 | Out-Null
+
+        [IO.File]::ReadAllText($path) | Should -BeExactly 'NEW=1'
+        Test-UserOnlyAcl -Path $path
+      }
+
+      It 'removes inherited entries from an existing file' {
+        $path = Join-Path (Join-Path $script:TestHome 'deployed') 'acl-inherited'
+        $dir = Split-Path -Parent $path
+        New-Item -ItemType Directory -Path $dir -Force | Out-Null
+        & icacls $dir /grant '*S-1-5-32-545:(OI)(CI)(R)' | Out-Null
+        [IO.File]::WriteAllText($path, 'OLD=1')
+        @((Get-FileAcl -Path $path).Entries |
+            Where-Object { $_.Sid -eq 'S-1-5-32-545' -and $_.Inherited }).Count |
+          Should -BeGreaterThan 0
+
+        $rendered = New-RenderedScript @{ 'acl-inherited' = 'NEW=1' }
+        & $rendered 6>&1 | Out-Null
+
+        [IO.File]::ReadAllText($path) | Should -BeExactly 'NEW=1'
+        Test-UserOnlyAcl -Path $path
+      }
     }
   }
 }
