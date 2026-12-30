@@ -160,6 +160,10 @@ JSON
   cmp "$secrets/a/.env" "$PROJECT_DIR/.env"
   cmp "$secrets/b/.env" "$other_dir/.env"
   cmp "$secrets/c/.env.local" "$PROJECT_DIR/.env.local"
-  run stat -c '%a' "$PROJECT_DIR/.env" "$other_dir/.env" "$PROJECT_DIR/.env.local"
-  assert_output "$(printf '600\n600\n600')"
+  local file
+  for file in "$PROJECT_DIR/.env" "$other_dir/.env" "$PROJECT_DIR/.env.local"; do
+    # GNU stat, or BSD stat on macOS.
+    run bash -c 'stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"' _ "$file"
+    assert_output "600"
+  done
 }

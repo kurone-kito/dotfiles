@@ -207,10 +207,15 @@ render_secrets() {
     --source "$BATS_TEST_DIRNAME/../../home" --destination "$HOME" > "$RENDERED"
 }
 
+# Octal permission bits, with GNU stat or BSD stat (macOS).
+file_mode() {
+  stat -c '%a' "$1" 2>/dev/null || stat -f '%Lp' "$1"
+}
+
 assert_deployed() {
   run cmp "$BATS_TEST_TMPDIR/secrets/$1/content" "$HOME/deployed/$1"
   assert_success
-  run stat -c '%a' "$HOME/deployed/$1"
+  run file_mode "$HOME/deployed/$1"
   assert_output "600"
 }
 
@@ -277,7 +282,7 @@ assert_deployed() {
   # Records the mode and the content that each file has when chmod is called.
   cat > "$BATS_TEST_TMPDIR/bin/chmod" <<EOS
 #!/bin/bash
-printf '%s %s [%s]\n' "\${2##*/}" "\$(stat -c '%a' "\$2")" "\$(cat "\$2")" >> "$BATS_TEST_TMPDIR/chmod.log"
+printf '%s %s [%s]\n' "\${2##*/}" "\$(stat -c '%a' "\$2" 2>/dev/null || stat -f '%Lp' "\$2")" "\$(cat "\$2")" >> "$BATS_TEST_TMPDIR/chmod.log"
 exec "$(command -v chmod)" "\$@"
 EOS
   chmod +x "$BATS_TEST_TMPDIR/bin/chmod"
