@@ -183,3 +183,117 @@ EOS
     return 1
   fi
 }
+
+# ---------------------------------------------------------------------------
+# Rendered template — attachment bytes, several entries, file mode
+# ---------------------------------------------------------------------------
+
+# add_secret <label> <printf format>: stores an attachment for the "local"
+# manager and adds an entry that deploys it to ~/deployed/<label>.
+add_secret() {
+  mkdir -p "$BATS_TEST_TMPDIR/secrets/$1"
+  # shellcheck disable=SC2059
+  printf "$2" > "$BATS_TEST_TMPDIR/secrets/$1/content"
+  ENTRIES="${ENTRIES:+${ENTRIES},}
+    \"$1\": { \"item\": \"$1\", \"target\": \"deployed/$1\", \"attachment\": \"content\" }"
+}
+
+render_secrets() {
+  RENDERED="$BATS_TEST_TMPDIR/rendered.sh"
+  printf '{ "data": { "secret": { "manager": "local", "local_dir": "%s", "files": {%s } } } }\n' \
+    "$BATS_TEST_TMPDIR/secrets" "$ENTRIES" > "$BATS_TEST_TMPDIR/config.json"
+  chezmoi execute-template --file "$TEMPLATE" \
+    --config "$BATS_TEST_TMPDIR/config.json" --config-format json \
+    --source "$BATS_TEST_DIRNAME/../../home" --destination "$HOME" > "$RENDERED"
+}
+
+# Octal permission bits, with GNU stat or BSD stat (macOS).
+file_mode() {
+  stat -c '%a' "$1" 2>/dev/null || stat -f '%Lp' "$1"
+}
+
+assert_deployed() {
+  run cmp "$BATS_TEST_TMPDIR/secrets/$1/content" "$HOME/deployed/$1"
+  assert_success
+  run file_mode "$HOME/deployed/$1"
+  assert_output "600"
+}
+
+@test "rendered script deploys an attachment without a final newline unchanged" {
+  add_secret only 'TOKEN=dummy'
+  render_secrets
+
+  run --separate-stderr bash "$RENDERED"
+  assert_success
+  assert_output --partial "secret file deploy complete."
+  assert_equal "$stderr" ""
+  assert_deployed only
+}
+
+@test "rendered script deploys an attachment with a final newline unchanged" {
+  add_secret only 'TOKEN=dummy\n'
+  render_secrets
+
+  run bash "$RENDERED"
+  assert_success
+  assert_deployed only
+}
+
+@test "rendered script keeps several entries apart, with and without a final newline" {
+  add_secret a-without 'A=1\nB=2'
+  add_secret b-with 'C=3\n'
+  add_secret c-without 'D=4'
+  add_secret d-with 'E=5\n'
+  render_secrets
+
+  run --separate-stderr bash "$RENDERED"
+  assert_success
+  assert_equal "$stderr" ""
+  for label in a-without b-with c-without d-with; do
+    assert_deployed "$label"
+  done
+}
+
+@test "rendered script keeps the bytes that a shell could change" {
+  add_secret blank-lines '\n\nA=1\n\n\n'
+  add_secret empty ''
+  add_secret end-mark 'A=1\n.'
+  add_secret end-mark-line 'A=1\n.\n'
+  add_secret spaces '  A=1  \n\t'
+  # shellcheck disable=SC2016
+  add_secret special '\\n $HOME `id` "double" it'\''s ) %%s é\r\n'
+  render_secrets
+
+  run bash "$RENDERED"
+  assert_success
+  for label in blank-lines empty end-mark end-mark-line spaces special; do
+    assert_deployed "$label"
+  done
+}
+
+@test "rendered script makes the file private before it writes the content" {
+  add_secret existing 'NEW=1'
+  add_secret fresh 'NEW=1'
+  render_secrets
+  mkdir -p "$HOME/deployed" "$BATS_TEST_TMPDIR/bin"
+  printf 'OLD=1\n' > "$HOME/deployed/existing"
+  chmod 644 "$HOME/deployed/existing"
+
+  # Records the mode and the content that each file has when chmod is called.
+  cat > "$BATS_TEST_TMPDIR/bin/chmod" <<EOS
+#!/bin/bash
+printf '%s %s [%s]\n' "\${2##*/}" "\$(stat -c '%a' "\$2" 2>/dev/null || stat -f '%Lp' "\$2")" "\$(cat "\$2")" >> "$BATS_TEST_TMPDIR/chmod.log"
+exec "$(command -v chmod)" "\$@"
+EOS
+  chmod +x "$BATS_TEST_TMPDIR/bin/chmod"
+
+  umask 022
+  PATH="$BATS_TEST_TMPDIR/bin:$PATH" run bash "$RENDERED"
+  assert_success
+  assert_deployed existing
+  assert_deployed fresh
+
+  run cat "$BATS_TEST_TMPDIR/chmod.log"
+  assert_line --index 0 "existing 644 [OLD=1]"
+  assert_line --index 1 "fresh 600 []"
+}

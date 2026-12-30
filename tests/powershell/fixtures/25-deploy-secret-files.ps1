@@ -44,16 +44,22 @@ if (-not (Test-Path $targetDir)) {
   }
 }
 
-@'
-[default]
-aws_access_key_id = AKIAEXAMPLE
-aws_secret_access_key = wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY
-'@ | Set-Content -Path $targetPath -NoNewline -Encoding UTF8
-
+# Create the file and restrict it to the current user (no admin elevation
+# required) before the content goes in.
+if (-not (Test-Path -LiteralPath $targetPath)) {
+  New-Item -ItemType File -Path $targetPath | Out-Null
+}
 & icacls $targetPath /inheritance:r /grant:r "${env:USERNAME}:(R,W)" 2>&1 | Out-Null
 if ($LASTEXITCODE -ne 0) {
   Write-Warning "Failed to restrict permissions on ${targetPath} (icacls exit code: $LASTEXITCODE)"
 }
+
+@'
+[default]
+aws_access_key_id = AKIAEXAMPLE
+aws_secret_access_key = wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY
+
+'@ | Set-Content -Path $targetPath -NoNewline -Encoding UTF8
 Write-Host "  done: deployed (user-only access)"
 Record-State -Category 'secretFile' -Name 'aws-credentials' -Path $targetPath
 
@@ -70,14 +76,20 @@ if (-not (Test-Path $targetDir)) {
   }
 }
 
-@'
-{"auths":{"registry.example.com":{"auth":"dXNlcjpwYXNz"}}}
-'@ | Set-Content -Path $targetPath -NoNewline -Encoding UTF8
-
+# Create the file and restrict it to the current user (no admin elevation
+# required) before the content goes in.
+if (-not (Test-Path -LiteralPath $targetPath)) {
+  New-Item -ItemType File -Path $targetPath | Out-Null
+}
 & icacls $targetPath /inheritance:r /grant:r "${env:USERNAME}:(R,W)" 2>&1 | Out-Null
 if ($LASTEXITCODE -ne 0) {
   Write-Warning "Failed to restrict permissions on ${targetPath} (icacls exit code: $LASTEXITCODE)"
 }
+
+@'
+{"auths":{"registry.example.com":{"auth":"dXNlcjpwYXNz"}}}
+
+'@ | Set-Content -Path $targetPath -NoNewline -Encoding UTF8
 Write-Host "  done: deployed (user-only access)"
 Record-State -Category 'secretFile' -Name 'docker-auth' -Path $targetPath
 

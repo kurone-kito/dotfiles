@@ -36,5 +36,12 @@
 {{-     keepassxcAttribute .item "publicKey" -}}
 {{-   end -}}
 {{- else if eq $manager "local" -}}
-{{-   template "read-local-file" dict "item" .item "filename" .type "ctx" .ctx -}}
+{{-   $key := includeTemplate "read-local-file" (dict "item" .item "filename" .type "ctx" .ctx) -}}
+{{-   $key -}}
+{{- /* OpenSSH rejects a private key without a final newline. The Unix
+        scripts add one through their here-document; the PowerShell script
+        does not, so add it here when the file has none. */ -}}
+{{-   if and (eq .ctx.chezmoi.os "windows") (not (hasSuffix "\n" $key)) -}}
+{{-     "\n" -}}
+{{-   end -}}
 {{- end -}}
