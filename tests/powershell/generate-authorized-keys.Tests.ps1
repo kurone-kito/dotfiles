@@ -1,7 +1,7 @@
 # Tests for the PowerShell authorized_keys generator script.
 # Exercises: managed-block content generation, preservation of
 # foreign out-of-band lines, block replacement, idempotency, and the
-# Windows ACL required for LocalSystem sshd reads.
+# Windows ACL, checked with the real icacls.
 
 BeforeAll {
   $script:Fixture = Join-Path $PSScriptRoot 'fixtures/generate-authorized-keys.ps1'
@@ -29,19 +29,12 @@ Describe 'generate-authorized-keys' {
   BeforeEach {
     $script:OriginalHome = $HOME
     $script:OriginalAuthorizedKeysHome = $env:AUTHORIZED_KEYS_HOME
-    $script:OriginalUserName = $env:USERNAME
     $script:HomeDir = 'TestDrive:\home'
     if (Test-Path $script:HomeDir) {
       Remove-Item $script:HomeDir -Recurse -Force
     }
     $env:AUTHORIZED_KEYS_HOME = $script:HomeDir
-    $env:USERNAME = 'sample-user'
     Set-Variable -Name HOME -Value $env:AUTHORIZED_KEYS_HOME -Scope Global -Force
-    $global:DotfilesTestIcaclsArgs = $null
-
-    function global:icacls {
-      $global:DotfilesTestIcaclsArgs = @($args)
-    }
 
     $script:SshDir = New-Item -ItemType Directory -Path (Join-Path $script:HomeDir '.ssh') -Force
     $script:Authorized = Join-Path $script:SshDir.FullName 'authorized_keys'
@@ -50,8 +43,6 @@ Describe 'generate-authorized-keys' {
   AfterEach {
     Set-Variable -Name HOME -Value $script:OriginalHome -Scope Global -Force
     $env:AUTHORIZED_KEYS_HOME = $script:OriginalAuthorizedKeysHome
-    $env:USERNAME = $script:OriginalUserName
-    Remove-Item Function:\icacls -ErrorAction SilentlyContinue
   }
 
   It 'creates a managed block from the available public keys' {
@@ -67,8 +58,6 @@ Describe 'generate-authorized-keys' {
     $content | Should -Contain $script:EndMarker
     $content | Should -Contain 'ssh-ed25519 AAAA primary@test'
     $content | Should -Contain 'ssh-ed25519 BBBB secondary@test'
-    $global:DotfilesTestIcaclsArgs | Should -Contain '*S-1-5-18:(R)'
-    $global:DotfilesTestIcaclsArgs | Should -Contain 'sample-user:(F)'
   }
 
   It 'skips missing public keys and keeps the remaining file content' {
@@ -263,5 +252,88 @@ Describe 'generate-authorized-keys' {
     $content | Should -Contain 'ssh-rsa OLD1 old'
     $content | Should -Contain 'ssh-rsa FOREIGN between-blocks'
     $content | Should -Contain 'ssh-ed25519 AAAA primary@test'
+  }
+
+  Context 'ACL' -Skip:($IsWindows -eq $false) {
+
+    AfterEach {
+      Remove-Item Function:\Set-FileDacl -ErrorAction SilentlyContinue
+    }
+
+    BeforeAll {
+      . (Join-Path $PSScriptRoot 'fixtures/get-file-acl.ps1')
+      $me = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+      # (F) for the current user, (R) for SYSTEM.
+      $script:Expected = @{ $me = 0x1F01FF; 'S-1-5-18' = 0x120089 }
+    }
+
+    BeforeEach {
+      'ssh-ed25519 AAAA primary@test' |
+        Set-TestFileUtf8NoBom -Path (Join-Path $script:SshDir.FullName 'primary.pub')
+    }
+
+    It 'restricts a new file' {
+      & $script:Fixture
+
+      Test-FileAclEntry -Path $script:Authorized -Expected $script:Expected
+    }
+
+    It 'drops an explicit grant to another account' {
+      'ssh-rsa FOREIGN kept' | Set-TestFileUtf8NoBom -Path $script:Authorized
+      icacls $script:Authorized /grant '*S-1-5-32-545:(M)' | Out-Null
+
+      & $script:Fixture
+
+      Test-FileAclEntry -Path $script:Authorized -Expected $script:Expected
+      Get-Content $script:Authorized | Should -Contain 'ssh-rsa FOREIGN kept'
+    }
+
+    It 'drops inherited entries of other accounts' {
+      icacls $script:SshDir.FullName /grant '*S-1-5-32-545:(OI)(CI)(M)' | Out-Null
+      'ssh-rsa FOREIGN kept' | Set-TestFileUtf8NoBom -Path $script:Authorized
+      @((Get-FileAcl -Path $script:Authorized).Entries.Sid) |
+        Should -Contain 'S-1-5-32-545'
+
+      & $script:Fixture
+
+      Test-FileAclEntry -Path $script:Authorized -Expected $script:Expected
+    }
+
+    It 'drops a grant added to a file it had already restricted' {
+      & $script:Fixture
+      icacls $script:Authorized /grant '*S-1-5-32-545:(M)' | Out-Null
+
+      $warnings = & $script:Fixture 3>&1 |
+        Where-Object { $_ -is [System.Management.Automation.WarningRecord] }
+
+      Test-FileAclEntry -Path $script:Authorized -Expected $script:Expected
+      ($warnings.Message -join "`n") | Should -Not -Match 'Failed to set permissions'
+    }
+
+    It 'restricts the file before the new content goes in' {
+      'ssh-rsa FOREIGN old' | Set-TestFileUtf8NoBom -Path $script:Authorized
+      $global:DotfilesTestSeen = $null
+      # The fixture defines its own Set-FileDacl; a mock is an alias, which
+      # takes precedence over it.
+      function global:Set-FileDacl { param($Path, $Acl) }
+      Mock Set-FileDacl {
+        $global:DotfilesTestSeen = Get-Content -Raw -LiteralPath $Path
+      }
+
+      & $script:Fixture
+
+      $global:DotfilesTestSeen | Should -Be "ssh-rsa FOREIGN old`n"
+    }
+
+    It 'warns and still writes the keys when the ACL cannot be set' {
+      function global:Set-FileDacl { param($Path, $Acl) }
+      Mock Set-FileDacl { throw 'denied for the test' }
+
+      $warnings = & $script:Fixture 3>&1 |
+        Where-Object { $_ -is [System.Management.Automation.WarningRecord] }
+
+      ($warnings.Message -join "`n") | Should -Match 'Failed to set permissions'
+      Get-Content $script:Authorized | Should -Contain 'ssh-ed25519 AAAA primary@test'
+    }
   }
 }

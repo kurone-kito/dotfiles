@@ -13,8 +13,8 @@ if ($IsWindows -eq $false) {
 }
 $ErrorActionPreference = 'Stop'
 
-$script:AdministratorsSid = '*S-1-5-32-544'
-$script:SystemSid = '*S-1-5-18'
+$script:AdministratorsSid = 'S-1-5-32-544'
+$script:SystemSid = 'S-1-5-18'
 $script:AdministratorsAuthorizedKeysPath = Join-Path `
   $env:ProgramData 'ssh\administrators_authorized_keys'
 
@@ -32,6 +32,28 @@ function Get-DotfilesAuthorizedKeysSource {
   }
 
   return [IO.Path]::GetFullPath($Path)
+}
+
+# Leaves the file with only Administrators (F) and SYSTEM (F). The .NET call
+# writes the DACL alone, in one step. Set-Acl is not used: it can fail with a
+# SeSecurityPrivilege error on a file whose ACL is already protected.
+function Set-DotfilesAdministratorsAcl {
+  param([Parameter(Mandatory)][string] $Path)
+
+  $acl = New-Object System.Security.AccessControl.FileSecurity
+  $acl.SetAccessRuleProtection($true, $false)
+  foreach ($sid in $script:AdministratorsSid, $script:SystemSid) {
+    $account = New-Object System.Security.Principal.SecurityIdentifier $sid
+    $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule(
+          $account, 'FullControl', 'Allow')))
+  }
+
+  $file = New-Object System.IO.FileInfo $Path
+  if ($PSVersionTable.PSEdition -eq 'Core') {
+    [System.IO.FileSystemAclExtensions]::SetAccessControl($file, $acl)
+  } else {
+    $file.SetAccessControl($acl)
+  }
 }
 
 function Sync-DotfilesAdministratorsAuthorizedKeys {
@@ -52,12 +74,32 @@ function Sync-DotfilesAdministratorsAuthorizedKeys {
     New-Item -ItemType Directory -Path $destinationDir -Force | Out-Null
   }
 
-  Copy-Item -LiteralPath $SourcePath -Destination $DestinationPath -Force
-  icacls $DestinationPath /inheritance:r `
-    /grant:r "${script:AdministratorsSid}:(F)" `
-    /grant "${script:SystemSid}:(F)" 2>&1 | Out-Null
-  if ($LASTEXITCODE -ne 0) {
-    throw "icacls failed to set permissions on ${DestinationPath} (exit code: $LASTEXITCODE)"
+  # .NET resolves paths against the process directory, not the PowerShell one.
+  $paths = $ExecutionContext.SessionState.Path
+  $content = [System.IO.File]::ReadAllBytes(
+    $paths.GetUnresolvedProviderPathFromPSPath($SourcePath))
+  $destination = $paths.GetUnresolvedProviderPathFromPSPath($DestinationPath)
+
+  if (Test-Path -LiteralPath $destination -PathType Leaf) {
+    $item = Get-Item -LiteralPath $destination -Force
+    if ($item.IsReadOnly) { $item.IsReadOnly = $false }
+  }
+
+  # Open for writing first, then restrict, then write through the same handle.
+  # The content goes in only after the ACL is in place, and a failure leaves
+  # the old content. An open handle keeps its access, so this also works where
+  # the new ACL would no longer let the caller open the file.
+  $stream = [System.IO.File]::Open($destination, 'OpenOrCreate', 'Write', 'None')
+  try {
+    try {
+      Set-DotfilesAdministratorsAcl -Path $destination
+    } catch {
+      throw "Failed to set permissions on ${DestinationPath}: $($_.Exception.Message)"
+    }
+    $stream.SetLength(0)
+    $stream.Write($content, 0, $content.Length)
+  } finally {
+    $stream.Dispose()
   }
 
   return $DestinationPath
