@@ -110,12 +110,23 @@ $statePath = if ($env:SECRET_DEPLOY_STATE) {
   Join-Path (Join-Path $h '.config') (Join-Path 'chezmoi' 'secret-deploy-state.json')
 }
 
+# On Windows the manifest can mix separators (chezmoi's homeDir has forward
+# slashes) while the deploy scripts record Join-Path results, so both sides are
+# looked up by one spelling. The hashtable already ignores case.
+function Get-StateKey {
+  param([string]$Path)
+  if ($manifestOs -eq 'windows') { return $Path.Replace('/', '\') }
+  return $Path
+}
+
 $stateSha = @{}
 if (Test-Path -LiteralPath $statePath) {
   try {
     $sd = Get-Content -Raw -LiteralPath $statePath | ConvertFrom-Json -ErrorAction Stop
     foreach ($e in @($sd.entries)) {
-      if ($e -and $e.path) { $stateSha[[string]$e.path] = [string]$e.sha256 }
+      if ($e -and $e.path) {
+        $stateSha[(Get-StateKey ([string]$e.path))] = [string]$e.sha256
+      }
     }
   } catch { }
 }
@@ -123,8 +134,9 @@ if (Test-Path -LiteralPath $statePath) {
 function Test-PathDrifted {
   param([string]$Path)
   if ([string]::IsNullOrEmpty($Path)) { return $false }
-  if (-not $stateSha.ContainsKey($Path)) { return $false }
-  $want = $stateSha[$Path]
+  $key = Get-StateKey $Path
+  if (-not $stateSha.ContainsKey($key)) { return $false }
+  $want = $stateSha[$key]
   if ([string]::IsNullOrEmpty($want)) { return $false }
   if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return $false }
   try {
