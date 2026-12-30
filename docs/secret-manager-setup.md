@@ -818,6 +818,8 @@ for the full field list, types, and defaults.
   themselves are not persisted to disk after execution
 - The feature is designed for **text-based** secret files. Binary
   files are not supported
+- The attachment may end with or without a final newline; the deployed
+  file ends the same way
 - When `secret.manager` is `"none"`, the script skips entirely —
   no files are created or overwritten
 
@@ -880,6 +882,8 @@ for the full field list, types, and defaults.
 - The script warns if `.gitignore` in the target project does not
   list the target filename; verify before committing
 - Secret content is never logged; only filenames and status are shown
+- The attachment may end with or without a final newline; the deployed
+  file ends the same way
 - The script is a `run_onchange_after` template — it re-runs
   automatically when secret content or configuration changes
 
