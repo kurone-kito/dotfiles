@@ -3,7 +3,7 @@ setlocal
 set "ERRORLEVEL="
 REM Windows-resolvable launcher for the upstream idd-activation helper
 REM (dotfiles issue #676; originally introduced by #646). Its PowerShell
-REM twin pins the v0.20.0 release commit 45b3a9b2b9a339df949176f0cd65430f7c57e98b.
+REM twin pins the v0.21.0 release commit b14123a12aef46366d59e7569b222c89170efbbf.
 REM PATHEXT has no .PS1, so a bare idd-activation
 REM resolves only through this file. It dispatches to the PowerShell twin
 REM idd-activation.ps1 in this same directory, preferring pwsh and falling

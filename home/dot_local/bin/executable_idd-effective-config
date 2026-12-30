@@ -1,12 +1,12 @@
 #!/bin/sh
 # Expose the upstream `idd-effective-config` helper of kurone-kito/idd-skill
-# v0.20.0 on PATH for the user-global IDD payload (dotfiles issue #676;
+# v0.21.0 on PATH for the user-global IDD payload (dotfiles issue #676;
 # originally introduced by #646 under roadmap #643). The helper is a
 # read-only diagnostic: it prints the effective local policy as JSON, with
 # the layer each leaf came from.
 #
-# This wrapper runs commit 45b3a9b2b9a339df949176f0cd65430f7c57e98b (the
-# v0.20.0 tag) from its codeload tarball, the same ephemeral-npx form the
+# This wrapper runs commit b14123a12aef46366d59e7569b222c89170efbbf (the
+# v0.21.0 tag) from its codeload tarball, the same ephemeral-npx form the
 # repository uses for its pins. Nothing is installed globally: npx fetches
 # the tarball into its own cache and runs the bin from there.
 #
@@ -23,4 +23,4 @@ if ! node -e "const [a, b, c] = process.versions.node.split('.').map(Number); pr
   exit 1
 fi
 
-exec npx --yes --package "https://codeload.github.com/kurone-kito/idd-skill/tar.gz/45b3a9b2b9a339df949176f0cd65430f7c57e98b" idd-effective-config "$@"
+exec npx --yes --package "https://codeload.github.com/kurone-kito/idd-skill/tar.gz/b14123a12aef46366d59e7569b222c89170efbbf" idd-effective-config "$@"
