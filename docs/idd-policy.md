@@ -1506,16 +1506,25 @@ required-check set is partial.
 
 ### Required status checks on `master`
 
-`master`'s merge gate currently comes from a default-branch ruleset
-matching `~DEFAULT_BRANCH`; classic branch protection is not
-configured today, though the CI wait unions both sources if that
-changes. The ruleset's `required_status_checks` rule lists five
-required check contexts, spanning the Linting and Test workflows plus
-the advisory-convergence gate added by #149: `lint`,
-`Lua syntax check`, `Bash tests (bats)`, `PowerShell tests (Pester)`,
-and `idd-advisory-convergence`. `PowerShell 5.1 tests (Pester)` (#166)
-is deliberately **not** on this list -- advisory only, per that
-issue's explicit scope, while the leg proves stable.
+`master` has no required status check. The maintainer removed the
+`required_status_checks` rule from the default-branch ruleset on
+2026-12-30, on purpose, so that an agent session can finish a merge by
+itself. The other ruleset rules (`deletion`, `non_fast_forward`,
+`pull_request`, `copilot_code_review`) stay, and classic branch
+protection is still not configured.
+
+GitHub therefore no longer blocks a merge on a red or missing check. For
+an IDD run, the merge phase does: with no required check configured, it
+merges only when every check that ran on the head passes, and holds when
+no check ran.
+
+Until 2026-12-30 the rule listed five required check contexts, spanning
+the Linting and Test workflows plus the advisory-convergence gate added
+by #149: `lint`, `Lua syntax check`, `Bash tests (bats)`,
+`PowerShell tests (Pester)`, and `idd-advisory-convergence`.
+`PowerShell 5.1 tests (Pester)` (#166) was deliberately **not** on this
+list -- advisory only, per that issue's explicit scope, while the leg
+proved stable. The rest of this section records that period.
 
 [`#109`](https://github.com/kurone-kito/dotfiles/issues/109) and
 [`#110`](https://github.com/kurone-kito/dotfiles/issues/110) (children
@@ -1527,13 +1536,6 @@ Pester cases), but closed without evidence that the actual promotion
 ran. [`#163`](https://github.com/kurone-kito/dotfiles/issues/163)
 registered the original four contexts on the ruleset directly; #149
 added the fifth.
-
-Per `.github/instructions/idd-ci.instructions.md`, when an IDD run
-reaches the shared CI wait, it builds the required-check set from
-rulesets and branch protection; if neither source yields a
-required-check set at all, IDD stops and posts a hold for missing
-merge-gate policy evidence rather than silently merging. The
-five-check ruleset above is now that required set.
 
 **2026-08-12 incident.** The ruleset's `required_status_checks` rule
 was found entirely absent (all five contexts gone; the other four
@@ -1571,64 +1573,16 @@ blocker rather than an `idd-doctor` warning. This round flips it to
 Default](#new-040-schema-keys-left-at-default) entry above now
 records the change instead of the original `false`.
 
-**Scheduled drift guard (#249).** The 2026-08-12 incident sat
-undetected for 11 days because nothing re-checked the ruleset between
-its silent removal and the unrelated IDD run that happened to hit the
-F2 merge-gate hold.
-[`.github/workflows/ruleset-required-checks-guard.yml`](../.github/workflows/ruleset-required-checks-guard.yml)
-closes that gap: a daily scheduled job (plus `workflow_dispatch`) calls
-the `rules/branches/master` effective-rules read — a lighter-weight
-endpoint than the `/rulesets` summary/detail pair `idd-ci.instructions.md`'s
-required-check discovery unions with classic branch protection, and one
-that does not require the elevated `administration` permission those
-need — asserts the `required_status_checks` rule is present, and fails
-loudly — naming the missing and/or unexpected contexts — if its context
-set drifts from the five contexts listed above. It intentionally checks
-only the ruleset side of that union; classic branch protection is
-unconfigured on `master` today (see the `trustEmptyProtectionReads`
-note above), so this is not currently a coverage gap. The
-expected-context list lives in
-[`scripts/check-ruleset-drift.sh`](../scripts/check-ruleset-drift.sh)'s
-`default_expected_contexts` function, which carries a comment pointing
-back to this section; update both together whenever a required context
-is added or removed.
-
-A red X on the scheduled run alone depends on someone checking the
-Actions tab or having reliable GitHub run-failure email notifications
-configured — a 2026-08-17 incident saw the guard correctly report
-`conclusion: failure` once daily for 4 consecutive days with zero human
-response before a maintainer restored the rule after being told
-directly. The workflow now escalates beyond that red X:
-
-- **On failure**, it searches for an open issue with the fixed,
-  greppable title `ci: master ruleset required_status_checks drift
-  detected`. If none exists, it opens one (creating the `bug` label
-  first if the repository doesn't already have it) naming the missing
-  and/or unexpected contexts and linking the failed run. If one is
-  already open, it comments on that issue instead of opening a second
-  one, so repeated daily failures for the same drift don't spam new
-  issues.
-- **On success**, it looks for that same tracking issue; if one is
-  still open, it closes it with a comment confirming the rule matches
-  again and linking the passing run.
-
-The drift-comparison logic (the rule-count check and the missing/extra
-context diff) lives in
-[`scripts/check-ruleset-drift.sh`](../scripts/check-ruleset-drift.sh),
-which takes already-fetched rules JSON (via a file argument or stdin)
-so it is directly unit-testable against fixture JSON —
-[`tests/bash/ruleset-drift-check.bats`](../tests/bash/ruleset-drift-check.bats)
-covers the matching, missing-context, extra-context, and zero-rule
-cases — without mutating the real `master` ruleset. The tracking-issue
-find/escalate/recover logic (including the de-duplication behavior)
-lives in
-[`scripts/escalate-ruleset-drift.sh`](../scripts/escalate-ruleset-drift.sh),
-covered against a stubbed `gh` binary by
-[`tests/bash/ruleset-drift-escalation.bats`](../tests/bash/ruleset-drift-escalation.bats),
-so this behavior is verified without ever creating, commenting on, or
-closing an issue in the live repository. The workflow's `permissions:`
-block now includes `issues: write` (alongside `contents: read`) so it
-can create, comment on, and close that tracking issue.
+**Scheduled drift guard (#249, retired by #802).** The 2026-08-12
+incident sat undetected for 11 days, so a daily workflow compared the
+rule with the five contexts and opened a tracking issue on a mismatch.
+A 2026-08-17 incident, when the rule disappeared again, led to that
+tracking issue: the guard had failed for 4 days with no human response
+before a maintainer restored the rule. After the rule was removed on
+purpose on 2026-12-30, the guard could only report the intended state as
+drift (#802). The workflow, its two scripts, and their tests were removed.
+If required checks return, bring the guard back from git history together
+with the rule.
 
 ### `idd-doctor` findings
 
@@ -1744,7 +1698,7 @@ rediscover them:
   (`GET
   .../branches/master/protection`) still returns `404 "Branch not
   protected"`, unchanged; and the `master`-covering ruleset (`id:
-  18861545`, `name: main`) currently carries a
+  18861545`, `name: main`) carried, at that time, a
   `required_status_checks` rule with the same five contexts already
   documented under
   [Required status checks on `master`](#required-status-checks-on-master).
@@ -1761,7 +1715,8 @@ rediscover them:
   and `strict_required_status_checks_policy` -- parameter names, not
   check names, evidently pasted into the wrong field), and correctly
   restored with the same five contexts a minute later at version
-  47133963 (2026-08-21T06:34:42+09:00), where it has remained since.
+  47133963 (2026-08-21T06:34:42+09:00), where it stayed until the
+  maintainer removed the rule on purpose on 2026-12-30.
   #293's own open-to-close window (2026-08-19T04:07Z to
   2026-08-20T01:36Z) fell entirely inside that already-recorded
   2026-08-17 absence window, so its `WARN` was a true, contemporaneous

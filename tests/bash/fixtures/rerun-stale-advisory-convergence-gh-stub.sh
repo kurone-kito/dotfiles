@@ -1,9 +1,7 @@
 #!/usr/bin/env bash
 # Stub `gh` binary for tests/bash/rerun-stale-advisory-convergence.bats.
 # Records every invocation (one line per call, verbatim argv) to the
-# file at $GH_CALL_LOG, mirroring
-# tests/bash/fixtures/ruleset-drift-escalation-gh-stub.sh's own
-# call-log convention, and returns canned fixture content for the
+# file at $GH_CALL_LOG, and returns canned fixture content for the
 # read-only lookups the real script depends on:
 #
 #   - `gh pr view <pr> --json headRefOid` -> on call number N (derived

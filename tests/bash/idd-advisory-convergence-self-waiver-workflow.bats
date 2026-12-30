@@ -10,9 +10,7 @@
 # to a floating tag, or de-sequence the verdict job from the self-waiver
 # job) without any test noticing until a live spoofing attempt succeeds
 # or the bootstrap path silently races. These checks are the only
-# automated coverage of that wiring, mirroring
-# tests/bash/ruleset-drift-guard-workflow.bats's approach for a
-# different workflow's step-level wiring.
+# automated coverage of that wiring.
 #
 # Uses `yq` (mikefarah/yq) to query the YAML structurally instead of
 # grepping the raw text, so these assertions survive reformatting. `yq`
