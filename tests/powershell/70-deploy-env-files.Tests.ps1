@@ -152,7 +152,7 @@ Describe '70-deploy-env-files template' {
 
     Context 'with the real icacls' -Skip:($IsWindows -eq $false) {
       BeforeAll {
-        . (Join-Path (Join-Path $PSScriptRoot 'fixtures') 'Get-FileAcl.ps1')
+        . (Join-Path (Join-Path $PSScriptRoot 'fixtures') 'get-file-acl.ps1')
       }
 
       BeforeEach {
