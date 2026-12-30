@@ -203,6 +203,12 @@ jobs:
       CHEZMOI_VERSION: v2.71.0
     steps:
       - uses: actions/checkout@v7
+      # idd-user-global-install.Tests.ps1 runs the user-global installer,
+      # which needs Node.js 22.23.5+, 24.2.0+, or 26+. Provision the
+      # repository pin, as the bash-tests job does.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: '.nvmrc'
       # Some tests (e.g. signing-resolve.Tests.ps1,
       # winget-user-path-packages-tmpl.Tests.ps1) render real chezmoi
       # templates via `chezmoi execute-template` and self-skip when
@@ -278,6 +284,10 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+      # Node.js pin: see the matching step of the powershell-tests job.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: '.nvmrc'
       - name: Confirm Windows PowerShell 5.1
         shell: powershell
         run: |
@@ -376,6 +386,10 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+      # Node.js pin: see the matching step of the powershell-tests job.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: '.nvmrc'
       # Some tests render real chezmoi templates via
       # `chezmoi execute-template` and self-skip when chezmoi is
       # unavailable -- install the pinned version here (same cache key
