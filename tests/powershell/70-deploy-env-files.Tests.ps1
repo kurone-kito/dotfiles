@@ -32,12 +32,13 @@ Describe '70-deploy-env-files template' {
       # Records what each file holds when its permissions are restricted.
       $global:DotfilesTestSeen = @{}
       $global:DotfilesTestAclFails = $false
-      function global:Set-Acl {
-        [CmdletBinding()]
-        param([string]$LiteralPath, $AclObject)
-        $global:DotfilesTestSeen[$LiteralPath] = [IO.File]::ReadAllText($LiteralPath)
+      function global:Test-DaclStub {
+        param([string]$Path, $Acl)
+        $global:DotfilesTestSeen[$Path] = [IO.File]::ReadAllText($Path)
         if ($global:DotfilesTestAclFails) { throw 'refused by the test' }
       }
+      # An alias takes precedence over the script's own Set-FileDacl.
+      Set-Alias -Name Set-FileDacl -Value Test-DaclStub -Scope Global
       # The script restricts a directory that it creates with icacls.
       function global:icacls { $global:LASTEXITCODE = 0 }
     }
@@ -46,7 +47,7 @@ Describe '70-deploy-env-files template' {
       Remove-Variable -Name DotfilesTestSeen, DotfilesTestAclFails -Scope Global `
         -ErrorAction SilentlyContinue
       Set-Variable -Name HOME -Value $script:OriginalHome -Scope Global -Force
-      Remove-Item Function:\mise, Function:\dotfiles-test-ghq, Function:\icacls, Function:\Set-Acl `
+      Remove-Item Function:\mise, Function:\dotfiles-test-ghq, Function:\icacls, Function:\Test-DaclStub, Alias:\Set-FileDacl `
         -ErrorAction SilentlyContinue
       Remove-Variable -Name DotfilesTestGhqRoot -Scope Global -ErrorAction SilentlyContinue
     }
@@ -151,9 +152,9 @@ Describe '70-deploy-env-files template' {
 
       BeforeEach {
         # The mocks of the enclosing block go, so the script changes real ACLs.
-        Remove-Item Function:\icacls, Function:\Set-Acl
+        Remove-Item Function:\icacls, Function:\Test-DaclStub, Alias:\Set-FileDacl
         (Get-Command icacls).CommandType | Should -Be 'Application'
-        (Get-Command Set-Acl).CommandType | Should -Be 'Cmdlet'
+        Get-Command Set-FileDacl -ErrorAction SilentlyContinue | Should -BeNullOrEmpty
       }
 
       It 'leaves only the current user on a new file' {
@@ -179,6 +180,30 @@ Describe '70-deploy-env-files template' {
         Invoke-EnvDeploy 'acl-grant'
 
         [IO.File]::ReadAllText($path) | Should -BeExactly 'NEW=1'
+        Test-UserOnlyAcl -Path $path
+      }
+
+      It 'deploys a second time without a warning' {
+        $path = Join-Path $global:DotfilesTestGhqRoot 'example.com/user/acl-twice/.env'
+
+        Invoke-EnvDeploy 'acl-twice'
+        $warnings = @(Invoke-EnvDeploy 'acl-twice' 3>&1 6>&1 |
+            Where-Object { $_ -is [System.Management.Automation.WarningRecord] })
+
+        $warnings | Should -BeNullOrEmpty
+        [IO.File]::ReadAllText($path) | Should -BeExactly 'NEW=1'
+        Test-UserOnlyAcl -Path $path
+      }
+
+      It 'removes a grant added to a file it had already restricted' {
+        $path = Join-Path $global:DotfilesTestGhqRoot 'example.com/user/acl-again/.env'
+
+        Invoke-EnvDeploy 'acl-again'
+        & icacls $path /grant '*S-1-5-32-545:(R)' | Out-Null
+        $warnings = @(Invoke-EnvDeploy 'acl-again' 3>&1 6>&1 |
+            Where-Object { $_ -is [System.Management.Automation.WarningRecord] })
+
+        $warnings | Should -BeNullOrEmpty
         Test-UserOnlyAcl -Path $path
       }
 
