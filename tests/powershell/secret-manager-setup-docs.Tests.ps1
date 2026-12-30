@@ -89,4 +89,34 @@ Describe 'secret-manager-setup.md: local secrets directory' -Skip:($IsWindows -e
       (Get-Item -LiteralPath $junction).Delete()
     }
   }
+
+  It 'ends with an error when a file cannot be reset' {
+    Set-Content -LiteralPath (Join-Path $script:Dir 'a.txt') -Value 'dummy'
+    Set-Content -LiteralPath (Join-Path $script:Dir 'b.txt') -Value 'dummy'
+    $global:DotfilesTestResets = 0
+    function global:icacls {
+      $global:DotfilesTestResets++
+      $global:LASTEXITCODE = 5
+    }
+
+    try {
+      { & $script:Command } | Should -Throw 'Not reset: *a.txt, *b.txt'
+      $global:DotfilesTestResets | Should -Be 2
+    } finally {
+      Remove-Item Function:\icacls
+      Remove-Variable -Name DotfilesTestResets -Scope Global
+    }
+  }
+
+  It 'resets nothing when the directory cannot be restricted' {
+    Set-Content -LiteralPath (Join-Path $script:Dir 'a.txt') -Value 'dummy'
+    Mock New-Object { throw 'denied for the test' } -ParameterFilter {
+      $TypeName -eq 'System.Security.AccessControl.DirectorySecurity'
+    }
+    Mock icacls { }
+
+    { & $script:Command } | Should -Throw 'denied for the test'
+
+    Should -Invoke icacls -Times 0 -Exactly
+  }
 }
