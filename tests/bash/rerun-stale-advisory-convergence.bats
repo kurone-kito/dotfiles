@@ -4,9 +4,8 @@
 # sequence the maintainer previously applied by hand across roadmap
 # #419. Runs entirely against a stubbed `gh` binary
 # (tests/bash/fixtures/rerun-stale-advisory-convergence-gh-stub.sh)
-# prepended onto PATH, mirroring
-# tests/bash/ruleset-drift-escalation.bats's house style -- no test
-# here ever calls the real GitHub API or reruns a real workflow.
+# prepended onto PATH -- no test here ever calls the real GitHub API or
+# reruns a real workflow.
 
 bats_require_minimum_version 1.5.0
 

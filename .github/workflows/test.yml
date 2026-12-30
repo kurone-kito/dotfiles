@@ -362,16 +362,12 @@ jobs:
   powershell-linux-tests:
     name: PowerShell tests (Pester, Linux)
     needs: detect-changes
-    # Advisory only: not registered in the ruleset's required-check set
-    # yet (#552), so a failure here does not block merges. It runs the
-    # whole suite on Linux so the Unix-scoped tests (marked
+    # Advisory only (#552): the ruleset has no required check, so a
+    # failure here does not block merges on GitHub. It runs the whole
+    # suite on Linux so the Unix-scoped tests (marked
     # `-Skip:($IsWindows -ne $false)`), which the two Windows jobs report
-    # as skipped, have a CI owner. Promotion to required is a later
-    # decision: it means editing `default_expected_contexts` in
-    # scripts/check-ruleset-drift.sh together with
-    # tests/bash/ruleset-drift-check.bats and its fixtures, the "Required
-    # status checks on `master`" section of docs/idd-policy.md and the
-    # ruleset itself.
+    # as skipped, have a CI owner. See the "Required status checks on
+    # `master`" section of docs/idd-policy.md.
     # always() overrides the default "skip if a need failed" behavior
     # so a failed/cancelled detect-changes fails open to running the
     # real job, rather than silently skipping it (a skipped job reports
